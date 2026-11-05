@@ -8,6 +8,7 @@ import os
 import sys
 import json
 import time
+import inspect
 import posixpath
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -1728,6 +1729,53 @@ def main():
 
     # ---- 历史可删除：以前历史只能增不能减，输错一条永远赖着 ----
     check("有删除历史按钮", hasattr(shell, "debug_shell_forget"))
+
+    # ---- 日志写盘：缓冲 + 轮转（logcat 是高频路径）----
+    print("\n[18c] adb_commands.log 缓冲与轮转")
+    log_dir = tempfile.mkdtemp(prefix="dt-adblog-")
+    try:
+        shell._get_base_dir = lambda: log_dir
+        log_path = os.path.join(log_dir, "adb_commands.log")
+        shell._log_buffer = []
+
+        check("日志有缓冲阈值", shell.LOG_FLUSH_CHARS > 0, str(shell.LOG_FLUSH_CHARS))
+        check("日志有大小上限", shell.LOG_KEEP_BYTES > 0,
+              str(shell.LOG_KEEP_BYTES))
+
+        # 少量输出不立刻落盘（攒在缓冲里）
+        shell.append_text("first line\n")
+        check("少量输出先攒在缓冲里（不逐行写盘）",
+              not os.path.exists(log_path) and shell._log_buffer,
+              "缓冲 %d 段" % len(shell._log_buffer))
+
+        # 显式 flush 后落盘
+        shell._flush_log()
+        check("flush 后落盘",
+              os.path.exists(log_path)
+              and "first line" in open(log_path, encoding="utf-8").read(),
+              "文件大小 %d" % (os.path.getsize(log_path) if os.path.exists(log_path) else -1))
+
+        # 写爆上限 → 轮转
+        huge = "y" * 200 + "\n"
+        for _ in range(int(shell.LOG_KEEP_BYTES / 200) + 50):
+            shell.append_text(huge)
+        shell._flush_log()
+        size = os.path.getsize(log_path)
+        check("超过上限会轮转（只留末尾）",
+              size <= shell.LOG_KEEP_BYTES + 4096,
+              "上限 %d / 实际 %d" % (shell.LOG_KEEP_BYTES, size))
+
+        # 命令结束会落盘（_on_command_done 里调 _flush_log）
+        check("命令结束会 flush",
+              "_flush_log" in inspect.getsource(type(shell)._on_command_done),
+              "已接到 _on_command_done")
+        check("流式命令结束会 flush",
+              "_flush_log" in inspect.getsource(type(shell)._on_stream_end),
+              "已接到 _on_stream_end")
+    finally:
+        import shutil as _shutil
+        _shutil.rmtree(log_dir, ignore_errors=True)
+
     cmd.clear()
     for text in ("dumpsys battery", "输错的命令", "getprop ro.build.version"):
         cmd.addItem(text)

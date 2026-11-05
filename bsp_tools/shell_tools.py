@@ -335,6 +335,7 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
 
     def _on_command_done(self, exit_code, output):
         self._set_busy(False)
+        self._flush_log()          # 命令结束：把缓冲里剩下的日志落盘
         label_notify = getattr(self, '_pending_notify', None)
         self._pending_notify = None
         if self._pending_callback:
@@ -388,12 +389,54 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self.textBrowser.moveCursor(QTextCursor.End)
         self._write_log(msg)
 
+    #: adb_commands.log 的上限：超过就只留末尾这么多
+    LOG_KEEP_BYTES = 512 * 1024
+    #: 攒够这么多字符再真正写盘，避免每行都 open/close 一次文件
+    LOG_FLUSH_CHARS = 8192
+
     def _write_log(self, msg):
+        """把输出追加到 adb_commands.log。
+
+        原来有两处开销（logcat 滚动时是高频路径）：
+        1. 每调一次就 open+write+close 一次文件——每行输出一组系统调用。
+           现在先攒在内存缓冲里，够 8KB（或命令结束）再落盘。
+        2. 文件只增不减，实测已到 682KB 且没有上限。现在超过 512KB
+           只保留末尾部分。
+        """
+        buffer = getattr(self, "_log_buffer", None)
+        if buffer is None:
+            buffer = self._log_buffer = []
+        buffer.append(msg)
+        if sum(len(part) for part in buffer) >= self.LOG_FLUSH_CHARS:
+            self._flush_log()
+
+    def _flush_log(self):
+        """把缓冲区落盘，并在超限时截断。"""
+        buffer = getattr(self, "_log_buffer", None)
+        if not buffer:
+            return
+        text = "".join(buffer)
+        self._log_buffer = []
         log_file_path = os.path.join(self._get_base_dir(), 'adb_commands.log')
         try:
-            with open(log_file_path, 'a', encoding='utf-8') as f:
-                f.write(msg)
-        except Exception:
+            with open(log_file_path, 'a', encoding='utf-8') as handle:
+                handle.write(text)
+        except Exception:                                   # noqa: BLE001
+            return
+        self._trim_log(log_file_path)
+
+    def _trim_log(self, path):
+        """日志超过上限时只保留末尾部分，避免无限增长。"""
+        try:
+            if os.path.getsize(path) <= self.LOG_KEEP_BYTES:
+                return
+            with open(path, "rb") as handle:
+                handle.seek(-self.LOG_KEEP_BYTES, os.SEEK_END)
+                tail = handle.read()
+            with open(path, "wb") as handle:
+                handle.write(b"[... earlier adb_commands.log trimmed ...]\n")
+                handle.write(tail)
+        except Exception:                                   # noqa: BLE001
             pass
 
     def _exec_with_result(self, command, success_msg, on_result=None):
@@ -934,6 +977,7 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
     def _on_stream_end(self, code):
         self.append_text(f"\n{'=' * 40}\n命令已结束 (exit={code})\n")
         self._set_busy(False)
+        self._flush_log()          # 流式命令结束：落盘剩余的日志
 
     def _on_stream_err(self, msg):
         self.append_text(f"\n[错误] {msg}\n")

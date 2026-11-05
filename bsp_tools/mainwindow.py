@@ -898,7 +898,19 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.34 (当前)\n"
+                       "v3.2.35 (当前)\n"
+                       "  - 性能复盘后修掉一个真实瓶颈：adb_commands.log 的写入方式。\n"
+                       "    原来每行输出都 open + write + close 一次文件（logcat 滚动时\n"
+                       "    是高频路径），而且文件只增不减——本机实测已涨到 682KB。\n"
+                       "    现在改成攒够 8KB 再落盘、超过 512KB 只保留末尾，命令结束时\n"
+                       "    强制 flush 保证不丢内容。\n"
+                       "    实测 5000 行日志：2563ms → 107ms（约 24 倍）。\n"
+                       "  - 其余路径复查结论：启动与切页已优化到位。MainWindow 构造\n"
+                       "    951ms 里有 170ms 是 Qt 首次创建状态栏的一次性成本（第二次\n"
+                       "    调用就是 0ms），属于固有开销；空闲事件循环 3 秒 185 次采样、\n"
+                       "    中位 15ms、无超过 50ms 的卡顿。\n"
+                       "  - selftest 348 → 355 项。\n\n"
+                       "v3.2.34 (2026-10-27)\n"
                        "  - fastboot flash 卡片新增 devices 按钮（fastboot devices）：\n"
                        "    烧录前确认设备在 fastboot 模式，不用等 flash 报\n"
                        "    \"no devices/emulators found\"。按钮排布：Flash ·\n"

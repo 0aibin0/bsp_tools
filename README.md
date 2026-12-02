@@ -246,6 +246,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
 
 | 文档 | 内容 |
 | --- | --- |
+| [HANDOFF.md](HANDOFF.md) | **项目交接文档**：任务背景、已完成状态、发版流程、环境坑位、踩坑清单——新会话/新 agent 先读这份 |
 | [bsp_tools/ReadMe.md](bsp_tools/ReadMe.md) | **开发细节主文档**：布局约定、面板宽度换算、数据文件语义、发版与自查全清单 |
 | [func-list.md](func-list.md) | 功能清单与取舍记录（一行一个功能，带「保留」列与每次版本的处理说明） |
 | [docs/功能清单.md](docs/功能清单.md) | 按页面组织的功能清单（给范围划分用） |

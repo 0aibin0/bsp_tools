@@ -552,6 +552,7 @@ class MainWindow(QMainWindow):
             ("debugfs", "挂载 debugfs", "folder"),
             ("cmdline", "启动参数", "file"),
             ("screencap", "截图并保存", "monitor"),
+            ("power", "电源键", "power"),
             ("reboot", "重启设备", "history"),
         ])
         self.nav.quickAction.connect(self.on_quick_action)
@@ -576,6 +577,8 @@ class MainWindow(QMainWindow):
             "debugfs": ("adb shell mount -t debugfs none /d", "挂载 debugfs"),
             "cmdline": ("cat /proc/cmdline", "读取启动参数"),
             "reboot": ("adb reboot", "重启设备"),
+            # 电源键原来在 Shell Tools 的 func 卡上，挪到侧边栏（页面不再摆一份）
+            "power": ("adb shell input keyevent 26", "电源键按下"),
         }.get(key, (None, None))
         if command is None:
             return
@@ -898,7 +901,23 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.35 (当前)\n"
+                       "v3.2.36 (当前)\n"
+                       "  - mipi clk 对齐计算表格 t820-lcm-porch.xlsx：结果区去掉\n"
+                       "    byte clock（表格里没有它，徒增困惑），只留 mipi clk 一项，\n"
+                       "    单位改成 MHz（对齐表 F11=INT(H11/1e6)）。24bpp 时与表格\n"
+                       "    完全同值（1280.00 MHz，实测差 0）。\n"
+                       "  - 显示调试精简：删掉「背光节点」「DSI 节点」「显示相关属性」\n"
+                       "    三条查询（亮度卡的读取已给节点值，再摆 ls 是重复入口），\n"
+                       "    剩余三条改成一行一条竖排，窗口再窄命令名也放得下。\n"
+                       "  - 新增「可支持刷新率」按钮：dumpsys SurfaceFlinger |\n"
+                       "    grep -A8 \"displayModes\"，列设备声明的显示模式档位。\n"
+                       "  - 修分辨率/密度/刷新率的「读取」不回填：原来只把结果打进\n"
+                       "    日志面板，没接 on_result 回调（_on_wm_size 明明能填框）。\n"
+                       "    现在三个读取都会把值填进对应下拉框，Override 优先、\n"
+                       "    fps=90.0 规整成 90。\n"
+                       "  - power-key 从 Shell Tools 的 func 卡挪到侧边栏「快捷操作」\n"
+                       "    （页面不再摆重复入口），侧边栏新增电源图标。\n\n"
+                       "v3.2.35 (2026-11-05)\n"
                        "  - 性能复盘后修掉一个真实瓶颈：adb_commands.log 的写入方式。\n"
                        "    原来每行输出都 open + write + close 一次文件（logcat 滚动时\n"
                        "    是高频路径），而且文件只增不减——本机实测已涨到 682KB。\n"
@@ -1437,7 +1456,7 @@ class MainWindow(QMainWindow):
             '  Download Mode - UNISOC autodloader、QCOM EDL',
             '  Debug      - 自定义命令、density/dpi、printk 读写',
             '  fastboot   - 分区烧录（erase + flash）、bootloader / reboot',
-            '  func       - 电源键、截图、录屏开始·停止',
+            '  func       - 截图、录屏开始·停止（电源键已挪到左侧「快捷操作」）',
             '  GPIO       - 查询 GPIO 状态（留空查全部）',
             '  ylog / APK - 导出日志、安装 APK、投屏',
             '',

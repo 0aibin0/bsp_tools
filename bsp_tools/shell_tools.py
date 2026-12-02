@@ -262,8 +262,8 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self.fb_mode.clicked.connect(self.adbrebootbootloader)
         self.fb_reboot.clicked.connect(self.fastbootreboot)
         self.fb_devices.clicked.connect(self.fastbootdevices)
-        # func（背光滑块与 pull 按钮已移除：pull 与侧边栏「截图并保存」重复）
-        self.func_power.clicked.connect(self.on_power)
+        # func（背光滑块与 pull 按钮已移除：pull 与侧边栏「截图并保存」重复；
+        # power-key 同理挪去了侧边栏「电源键」——都是快捷操作里已有入口）
         self.func_screencap.clicked.connect(self.on_screencap)
         self.func_rec_start.clicked.connect(self.on_rec_start)
         self.func_rec_stop.clicked.connect(self.on_rec_stop)
@@ -594,9 +594,7 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self._exec_with_result('adb reboot autodloader', "设备已进入 Download 模式")
 
     # === func 命令 ===
-
-    def on_power(self):
-        self._exec_with_result('adb shell input keyevent 26', "电源键按下")
+    # power-key 已挪到侧边栏「电源键」（on_quick_action），这里不再保留按钮入口。
 
     def on_edl(self):
         self._exec_with_result('adb reboot edl', "设备已进入 EDL 模式")

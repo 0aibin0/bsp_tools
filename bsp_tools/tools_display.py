@@ -41,6 +41,9 @@ BACKLIGHT_DIRS = [
 NODE_MAX_DEFAULT = 1023
 #: 框架侧 screen_brightness 的量程（Android 默认 0..255）
 FRAMEWORK_MAX = 255
+#: 时序结果区每行放几项。9 项 ÷ 5 列 = 2 行（第 2 行 4 项）；
+#: 改 timing.Timing.rows() 的条目数时只需调整这里。
+TIMING_COLUMNS = 5
 
 
 def _cat_first(name):
@@ -135,13 +138,13 @@ DENSITIES = ["240", "280", "320", "360", "400", "420", "440", "480"]
 
 # 显示子系统查询：原来是 Shell Tools 的 adb 卡（wm size / dumpsys / device info），
 # 按「侧边栏有 = 页面上不重复」的原则收拢到显示调试里
+# 「背光节点」「DSI 节点」已按用户要求移除：亮度卡里有「读取」直接给
+# brightness/max_brightness，节点路径也写在提示里，再摆一条 ls 纯属重复。
+# 「显示相关属性」也移除（getprop 那条 grep 命中率低，日常用不上）。
 PANEL_QUERIES = [
     ("显示信息", "dumpsys display"),
     ("SurfaceFlinger", "dumpsys SurfaceFlinger | head -60"),
     ("分辨率/密度", "wm size; wm density"),
-    ("显示相关属性", "getprop | grep -i -E 'display|lcm|panel|dsi'"),
-    ("背光节点", "ls /sys/class/backlight/"),
-    ("DSI 节点", "ls /sys/class/display/"),
 ]
 
 
@@ -335,8 +338,24 @@ class DisplayDebugSection(QWidget):
                              "（刷新率没有对应的 reset 节点，不受影响）")
         reset_btn.clicked.connect(self.reset_mode)
         row4.addWidget(reset_btn)
+
+        # 设备实际支持哪些刷新率：从 SurfaceFlinger 的 displayModes 里看，
+        # 比「读取」那个 fps（只给当前值）信息全。放这行是因为 row4 有 stretch，
+        # 不会把卡片撑宽（卡片宽度是按两按钮那三行定的，见本方法 docstring）。
+        modes_btn = W.soft_button("可支持刷新率", "monitor", card)
+        modes_btn.setToolTip(
+            'dumpsys SurfaceFlinger | grep -A8 "displayModes"\n'
+            "列出设备声明的显示模式（各档 fps / 分辨率），结果在下方输出面板")
+        modes_btn.clicked.connect(self.read_display_modes)
+        row4.addWidget(modes_btn)
         row4.addStretch()
         return card
+
+    def read_display_modes(self):
+        """列出设备支持的刷新率档位（SurfaceFlinger 的 displayModes）。"""
+        self.runner.run(
+            'dumpsys SurfaceFlinger | grep -A8 "displayModes"',
+            "读取可支持刷新率")
 
     def reset_mode(self):
         """分辨率 + 密度一起复位（wm size reset / wm density reset）。"""
@@ -349,15 +368,15 @@ class DisplayDebugSection(QWidget):
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(6)
-        # 两列排 3 行：这张卡只占半宽，三列会把按钮压得放不下字
+        # 三条竖着排（一行一条）：卡片只占半宽，横排/两列都会把按钮压得放不下字；
+        # 竖排后每条独占整行，窗口再窄也放得下完整命令名。
         for index, (label, command) in enumerate(PANEL_QUERIES):
             btn = W.soft_button(label, None, card)
             btn.setToolTip(command)
             btn.clicked.connect(
                 lambda _c=False, cmd=command, l=label: self.runner.run(cmd, l))
-            grid.addWidget(btn, index // 2, index % 2)
-        for col in range(2):
-            grid.setColumnStretch(col, 1)
+            grid.addWidget(btn, index, 0)
+        grid.setColumnStretch(0, 1)
         card.add_layout(grid)
         return card
 
@@ -648,20 +667,24 @@ class DisplayDebugSection(QWidget):
 
         card.add(W.separator(card))
 
-        # ---- 第 3 段：结果（8 项 4 列 × 2 行）----
+        # ---- 第 3 段：结果（按实际条目数排成 2 行，每行等宽）----
+        # 原来写死 4 列（8 项）；现在多了 MIPI 两种口径共 10 项，
+        # 用 COLUMNS_PER_ROW 统一算，加减条目时不用再改布局代码。
         result_grid = QGridLayout()
         result_grid.setHorizontalSpacing(10)
         result_grid.setVerticalSpacing(4)
         self.timing_values = {}
-        for index, (name, _value, _note) in enumerate(self._timing_rows_placeholder()):
+        placeholders = self._timing_rows_placeholder()
+        columns = TIMING_COLUMNS
+        for index, (name, _value, _note) in enumerate(placeholders):
             name_label = W.field_label(name, card)
             value_label = QLabel("--", card)
             value_label.setObjectName("kvValue")
             value_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
             self.timing_values[name] = value_label
-            result_grid.addWidget(name_label, index // 4 * 2, index % 4)
-            result_grid.addWidget(value_label, index // 4 * 2 + 1, index % 4)
-        for col in range(4):
+            result_grid.addWidget(name_label, index // columns * 2, index % columns)
+            result_grid.addWidget(value_label, index // columns * 2 + 1, index % columns)
+        for col in range(columns):
             result_grid.setColumnStretch(col, 1)
         card.add_layout(result_grid)
 
@@ -866,10 +889,10 @@ class DisplayDebugSection(QWidget):
             if label is None:
                 continue
             label.setText(value)
-            # 每 lane 超限时标色：这是"链路跑不跑得动"的结论
+            # 链路跑不跑得动：每 lane / mipi clk 都按 D-PHY 上限标色
             tone = "default"
-            if name == "每 lane 需求":
-                tone = timing.per_lane_tone()
+            if name in ("每 lane 需求", "mipi clk"):
+                tone = timing.mipi_clk_tone()
             elif name == "实际帧率":
                 tone = "ok" if fps_error > -0.05 else "warn"
             label.setToolTip(note)
@@ -1084,8 +1107,13 @@ class DisplayDebugSection(QWidget):
             self.runner.run(ACTUAL_BRIGHTNESS_READ, "读取 actual_brightness")
 
     def read_resolution(self):
-        """读当前分辨率（wm size 的 Physical/Override 两行都读出来）。"""
-        self.runner.run("wm size", "读取分辨率")
+        """读当前分辨率并填进「分辨率」下拉框。
+
+        原来这里只 runner.run(...)，结果只进日志面板——_on_wm_size 明明能解析
+        填框，却没接上（refresh_from_device 那条路是接了的）。现在补上回调。
+        """
+        self.runner.run("wm size", "读取分辨率",
+                        on_result=self._on_wm_size)
 
     def apply_resolution(self):
         value = self.res_combo.currentText().strip()
@@ -1093,7 +1121,28 @@ class DisplayDebugSection(QWidget):
             self.runner.run(f'wm size {value}', f"分辨率设置为 {value}")
 
     def read_density(self):
-        self.runner.run("wm density", "读取屏幕密度")
+        """读当前密度并填进「密度」下拉框。"""
+        self.runner.run("wm density", "读取屏幕密度",
+                        on_result=self._on_density)
+
+    def _on_density(self, _code, output):
+        """把 wm density 的结果填进密度框（优先 Override，其次 Physical）。"""
+        override = physical = None
+        for line in (output or "").splitlines():
+            line = line.strip()
+            if ":" not in line:
+                continue
+            head, _, value = line.partition(":")
+            value = value.strip()
+            if not value.isdigit():
+                continue
+            if "override" in head.lower():
+                override = value
+            elif "physical" in head.lower():
+                physical = value
+        value = override or physical
+        if value:
+            self.density_combo.setCurrentText(value)
 
     def apply_density(self):
         value = self.density_combo.currentText().strip()
@@ -1112,9 +1161,31 @@ class DisplayDebugSection(QWidget):
                 f"刷新率设置为 {value}")
 
     def read_refresh_rate(self):
+        """读当前刷新率并填进「刷新率」下拉框。"""
         self.runner.run(
             "dumpsys display | grep -m1 -o 'fps=[0-9.]*'",
-            "读取刷新率")
+            "读取刷新率",
+            on_result=self._on_refresh_rate)
+
+    def _on_refresh_rate(self, _code, output):
+        """把 `fps=90.0` 这类输出填进刷新率框。
+
+        grep -o 只会输出 `fps=<数字>` 一行；预设值是整数字符串
+        （60/90/120/144），所以 90.0 要规整成 90，否则下拉框里匹配不上。
+        """
+        import re
+        match = re.search(r"fps=([0-9.]+)", output or "")
+        if not match:
+            return
+        raw = match.group(1)
+        try:
+            number = float(raw)
+        except ValueError:
+            return
+        # 整数去掉小数点（90.0 → 90）；非整数保留（有些面板是 59.94）
+        text = str(int(number)) if number.is_integer() else raw
+        if text:
+            self.fps_combo.setCurrentText(text)
 
     # DCS 读写节点与 ESD 重置已按 func-list 移除（编号 31/32/33）：
     # 屏体写入现在统一走 Shell Tools 的自定义命令，这边只负责算字节序列。

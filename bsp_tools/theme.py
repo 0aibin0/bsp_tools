@@ -161,7 +161,7 @@ def current_mode():
 
 # 版本信息
 APP_NAME = "DisplayTools"
-APP_VERSION = "v3.2.35"
+APP_VERSION = "v3.2.36"
 APP_AUTHOR = "a1bin"
 
 # ===== 尺寸 =====
@@ -1007,6 +1007,15 @@ def _draw_history(p, r):
     p.drawLine(int(r.center().x()), int(r.center().y()), int(r.right() - 5.4), int(r.center().y()))
 
 
+def _draw_power(p, r):
+    # 电源符号：圆环在 12 点方向留开口 + 竖线从开口插到圆心。
+    # 角度方向（Qt 的正负角与屏幕上顺逆时针的对应）容易记反，
+    # 画完用 devtools/selftest 的像素采样断言过：开口确实在顶部。
+    p.drawArc(r.adjusted(2.4, 2.4, -2.4, -2.4), 60 * 16, -300 * 16)
+    cx = int(r.center().x())
+    p.drawLine(cx, int(r.top() + 2.6), cx, int(r.center().y() + 1.0))
+
+
 def _draw_refresh(p, r):
     p.drawArc(r.adjusted(2.4, 2.4, -2.4, -2.4), 60 * 16, 260 * 16)
     x, y = r.right() - 3.0, r.top() + 3.0
@@ -1181,6 +1190,7 @@ ICONS = {
     "package": _draw_package,
     "clock": _draw_clock,
     "calc": _draw_calc,
+    "power": _draw_power,
 }
 
 

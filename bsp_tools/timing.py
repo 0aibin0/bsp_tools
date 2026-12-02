@@ -159,6 +159,35 @@ class Timing:
         """每 lane 需要的 PHY 速率：实际 pclk × bpp / 0.9 / lane 数。"""
         return self.actual_pclk_hz * self.bpp / DSI_EFFICIENCY / self.lanes
 
+    # ---------- MIPI CLK（口径对齐 t820-lcm-porch.xlsx「MIPI CLK计算表」） ----------
+    #
+    # 表格 E11 标签 "mipi clk (M)"，公式：
+    #     H11 = (SPRDFB_DPI_CLOCK_SRC / dividor) × 3 × 8 / 0.9 / lan_number
+    #     F11 = INT(H11 / 1000000)      ← 单位 M（MHz）
+    # 判定式 G11：(DPI_CLK_SRC/DEVIDOR) × 3×8bit < phy_feq × lane_num × 0.9
+    #
+    # 这里的 3×8 就是 24bit（RGB888），代码里对应 bpp——24bpp 时两者完全一致
+    # （表格算例 1200x1920@60 4lane：H11 = 1,280,000,000，本实现同值）。
+    # 单位取表格的 MHz，不再另列 byte clock（表格里没有，徒增困惑）。
+
+    @property
+    def mipi_clk_hz(self):
+        """MIPI CLK：每 lane 的 PHY 速率（Hz），即表格 H11。
+
+        = 实际 pclk × bpp ÷ 0.9 ÷ lanes，与表格
+        `(B15/F5)×3×8/0.9/B13` 在 bpp=24 时完全一致。
+        """
+        return self.per_lane_required_bps
+
+    @property
+    def mipi_clk_mhz(self):
+        """MIPI CLK 的 MHz 形式（表格 F11 = INT(H11/1e6)，这里保留小数）。"""
+        return self.mipi_clk_hz / 1e6
+
+    def mipi_clk_tone(self):
+        """MIPI CLK 的健康档，与 per_lane_tone 同标准。"""
+        return self.per_lane_tone()
+
     def per_lane_tone(self):
         """每 lane 需求的健康档：ok / warn / bad。
 
@@ -183,7 +212,10 @@ class Timing:
     # ---------- 展示 ----------
 
     def rows(self):
-        """给界面结果网格用的 (项目, 数值, 说明)，固定 8 项。"""
+        """给界面结果网格用的 (项目, 数值, 说明)。
+
+        共 9 项（原 8 项 + mipi clk）。界面按 5 列排，第 2 行 4 项。
+        """
         fps_error = (self.actual_fps - self.fps) / self.fps if self.fps else 0.0
         return [
             ("水平总计 h_total", "{} px".format(self.h_total),
@@ -207,6 +239,14 @@ class Timing:
                  DSI_EFFICIENCY, self.lanes, self.dphy_verdict())),
             ("消隐占比", "{:.1%}".format(self.blanking_ratio),
              "消隐区占整帧比例，过高说明前后沿偏大"),
+            # --- MIPI CLK：口径对齐 t820-lcm-porch.xlsx「MIPI CLK计算表」---
+            ("mipi clk", "{:.2f} MHz".format(self.mipi_clk_mhz),
+             "表格 H11=(SRC÷div)×3×8÷0.9÷lane，F11=INT(H11/1e6)；"
+             "本行 = 实际 pclk {pclk:.2f} MHz × {bpp} bpp ÷ {eff} ÷ {lanes} lane"
+             "（24bpp 时与表格同值 {table} MHz）".format(
+                 pclk=self.actual_pclk_hz / 1e6, bpp=self.bpp,
+                 eff=DSI_EFFICIENCY, lanes=self.lanes,
+                 table=int(self.mipi_clk_mhz))),
         ]
 
     def summary(self):

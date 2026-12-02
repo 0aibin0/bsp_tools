@@ -42,8 +42,9 @@ python mainwindow.py
 
 **「侧边栏有 = 页面上就是重复入口」**：这是本项目一贯的取舍原则。侧边栏
 「快捷操作」是常驻入口，凡是在那儿有的命令，页面上都不再重复放一份按钮——
-`adb devices / root / remount / debugfs / reboot / cmdline` 与「截图并保存」都已经
-从 Shell Tools 移到了快捷操作（8 项）。加新按钮前先看侧边栏有没有。
+`adb devices / root / remount / debugfs / reboot / cmdline`、「截图并保存」与
+`power-key`（电源键）都已经从 Shell Tools 移到了快捷操作（9 项）。
+加新按钮前先看侧边栏有没有。
 
 **布局**：常用工具页是「左侧模块导航 + 中间模块内容 + **右侧执行结果面板**」，
 Shell Tools 是「左侧控制区（2 列网格）+ **右侧竖向 Log 面板**」。

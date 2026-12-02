@@ -10,6 +10,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "bsp_tools"))
 
 from timing import Timing, parse_timing_text, timing_from_text  # noqa: E402
+from timing import DSI_EFFICIENCY                               # noqa: E402
 
 FAILED = []
 
@@ -33,7 +34,24 @@ check("每 lane = 总速率/4", abs(t.per_lane_bps - t.bitrate_bps / 4) < 1,
       "{:.3f} Gbps".format(t.per_lane_bps / 1e9))
 check("消隐占比在 0~1 之间", 0 < t.blanking_ratio < 1,
       "{:.1%}".format(t.blanking_ratio))
-check("rows() 有 8 行", len(t.rows()) == 8, str(len(t.rows())))
+check("rows() 有 9 行（原 8 项 + mipi clk）", len(t.rows()) == 9,
+      str(len(t.rows())))
+
+# ---- mipi clk：口径对齐 t820-lcm-porch.xlsx「MIPI CLK计算表」----
+# 表格 H11 = (SRC÷div)×3×8÷0.9÷lane，F11 = INT(H11/1e6)（单位 M）
+clk = t.mipi_clk_hz
+check("mipi clk = 每 lane 需求", abs(clk - t.per_lane_required_bps) < 1,
+      "{:.2f} MHz".format(t.mipi_clk_mhz))
+check("mipi clk = 实际pclk×bpp÷0.9÷lanes",
+      abs(clk - t.actual_pclk_hz * t.bpp / DSI_EFFICIENCY / t.lanes) < 1,
+      "{:.2f} MHz".format(t.mipi_clk_mhz))
+_row_names = [r[0] for r in t.rows()]
+check("结果里有「mipi clk」", "mipi clk" in _row_names, str(_row_names))
+check("结果里已去掉 byte clock",
+      not any("byte" in n.lower() for n in _row_names), str(_row_names))
+check("mipi clk 标色与每 lane 同档",
+      t.mipi_clk_tone() == t.per_lane_tone(),
+      "{} / {}".format(t.mipi_clk_tone(), t.per_lane_tone()))
 
 print("\n[1b] 对照 t820-lcm-porch.xlsx 的算例（1200x1920@60, 4 lane, 384MHz）")
 sheet = Timing(width=1200, height=1920, fps=60,
@@ -55,9 +73,9 @@ check("每 lane 需求 = 1280000000（表 H11）",
       abs(sheet.per_lane_required_bps - 1280000000) < 1,
       "{:.0f} = {:.0f} Mbps".format(sheet.per_lane_required_bps,
                                     sheet.per_lane_required_bps / 1e6))
-check("mipi clk 取整后 1280 M（表 F11）",
-      int(sheet.per_lane_required_bps / 1e6) == 1280,
-      str(int(sheet.per_lane_required_bps / 1e6)))
+check("mipi clk = 1280 M（表 F11）",
+      int(sheet.mipi_clk_mhz) == 1280,
+      "{:.2f} MHz".format(sheet.mipi_clk_mhz))
 check("判定为 D-PHY v1.2 可满足", "1.2" in sheet.dphy_verdict(),
       sheet.dphy_verdict())
 

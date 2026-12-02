@@ -361,8 +361,8 @@ class Ui_ShellTools(object):
         grid = QtWidgets.QGridLayout()
         grid.setSpacing(6)
 
+        # power-key 已挪到侧边栏「电源键」（快捷操作已有入口，页面不再摆一份）
         func_buttons = [
-            ("func_power", "power-key"),
             ("func_screencap", "screencap"),
             ("func_rec_start", "rec start"),
             ("func_rec_stop", "rec stop"),
@@ -580,7 +580,6 @@ class Ui_ShellTools(object):
         self.fb_devices.setText(t("devices"))
         self.fb_reboot.setText(t("reboot"))
         self.groupBox_6.setTitle(t("func"))
-        self.func_power.setText(t("power-key"))
         self.func_screencap.setText(t("screencap"))
         self.func_rec_start.setText(t("rec start"))
         self.func_rec_stop.setText(t("rec stop"))

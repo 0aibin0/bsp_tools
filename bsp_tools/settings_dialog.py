@@ -35,6 +35,7 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(620)
         self.setStyleSheet(theme.build_stylesheet())
         self._config = app_config.config()
+        self.restart_requested = False
         self._build()
         self._refresh_status()
 
@@ -108,10 +109,14 @@ class SettingsDialog(QDialog):
         self.theme_combo.setCurrentIndex(index)
         theme_row.addWidget(self.theme_combo)
         theme_row.addStretch()
-        note = QLabel("重启后生效（图标与样式在启动时绘制）", self)
-        note.setProperty("hint", True)
-        theme_row.addWidget(note)
+        self.restart_btn = W.soft_button("保存并重启", "refresh", self)
+        self.restart_btn.setToolTip("保存设置并重启应用，让主题立即生效")
+        self.restart_btn.clicked.connect(self._save_and_restart)
+        theme_row.addWidget(self.restart_btn)
         layout.addLayout(theme_row)
+        note = QLabel("主题切换后需要重启才生效；直接点「保存并重启」即可。", self)
+        note.setProperty("hint", True)
+        layout.addWidget(note)
 
         layout.addWidget(W.separator(self))
 
@@ -219,3 +224,8 @@ class SettingsDialog(QDialog):
     def accept(self):
         self._config.update(**self.values())
         super().accept()
+
+    def _save_and_restart(self):
+        """保存设置并让主窗口重启自身（主题/图标要重启才重新绘制）。"""
+        self.restart_requested = True
+        self.accept()

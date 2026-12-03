@@ -70,7 +70,18 @@ check("清空后回到裸 adb",
       command_runner.device_cmd("dumpsys battery"))
 check("selected_serial 为空", toolchain.selected_serial() == "")
 
-print("\n[5] 设备枚举（真机，无设备时不算失败）")
+print("\n[5] adb devices 输出解析")
+parsed = toolchain.parse_devices(
+    "List of devices attached\n"
+    "ABC123\tdevice\n"
+    "DEF456\tunauthorized\n"
+    "\n"
+    "* daemon started successfully\n")
+check("解析出在线与未授权设备",
+      parsed == [("ABC123", "device"), ("DEF456", "unauthorized")],
+      str(parsed))
+
+print("\n[6] 设备枚举（真机，无设备时不算失败）")
 devices = toolchain.list_devices()
 print("     扫描到:", devices)
 check("list_devices 返回列表", isinstance(devices, list))

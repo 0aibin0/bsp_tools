@@ -18,11 +18,13 @@ if sys.platform == "win32":
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "bsp_tools"))
 
-from PyQt5.QtWidgets import QApplication          # noqa: E402
+from PyQt5.QtWidgets import QApplication, QScrollArea    # noqa: E402
+from PyQt5.QtCore import QRect                             # noqa: E402
 
 import theme                                       # noqa: E402
 import tools_page                                  # noqa: E402
-from mainwindow import MainWindow, _load_int_pair                  # noqa: E402
+from mainwindow import (MainWindow, _load_int_pair, compute_window_min_size,
+                        is_compact_screen)                          # noqa: E402
 from tools_log import LogAnalyzerSection, LEVEL_PATTERNS  # noqa: E402
 from tools_device import DeviceInfoSection         # noqa: E402
 from tools_files import FileManagerSection         # noqa: E402
@@ -129,6 +131,10 @@ def main():
     check("导出内容非空", bool(log.view.toPlainText().strip()))
 
     print("\n[2] 设备信息：解析函数")
+    from tools_device import QueryWorker
+    check("停止查询会杀掉正在跑的 adb",
+          "_process" in inspect.getsource(QueryWorker.stop)
+          and "kill_process_tree" in inspect.getsource(QueryWorker.stop))
     dev = DeviceInfoSection()
     dev._apply_temp("48500")
     check("温度 48500 → 48.5", "48.5" in card_text(dev.cards["temp"].value_label),
@@ -344,6 +350,44 @@ def main():
           all(_load_int_pair(bad) is None
               for bad in ("", "abc", "[1]", "null", "[-1,2]", None)),
           "逐个验过")
+    # 关窗保存几何时要找当前页，不能顺手把所有惰性页都建出来
+    def _real_page_count():
+        return sum(1 for k in window._page_factories
+                   if not window._is_placeholder(window.pages.raw_get(k)))
+    pages_before = _real_page_count()
+    current_key = window._current_page_key()
+    pages_after = _real_page_count()
+    check("取当前页 key 不触发惰性建页",
+          pages_after == pages_before and current_key in window._page_factories,
+          "建页 %d → %d，key=%s" % (pages_before, pages_after, current_key))
+
+    # 150% 缩放：1920×1080 的逻辑可用区只有 1280×693，最小尺寸必须收进去
+    check("150% 缩放时最小尺寸不超出屏幕",
+          compute_window_min_size(QRect(0, 0, 1280, 693)) == (1240, 633),
+          str(compute_window_min_size(QRect(0, 0, 1280, 693))))
+    check("正常屏幕保持 1300×700",
+          compute_window_min_size(QRect(0, 0, 1920, 1040)) == (1300, 700),
+          str(compute_window_min_size(QRect(0, 0, 1920, 1040))))
+    check("窄屏/矮屏判定为紧凑模式",
+          is_compact_screen(QRect(0, 0, 1280, 693))
+          and not is_compact_screen(QRect(0, 0, 1920, 1040)))
+    check("侧边栏有滚动兜底", isinstance(window.nav.scroll, QScrollArea))
+    window.nav.set_compact(True)
+    check("紧凑模式侧边栏收窄",
+          window.nav.width() == theme.SIDEBAR_COMPACT_WIDTH,
+          "%d vs %d" % (window.nav.width(), theme.SIDEBAR_COMPACT_WIDTH))
+    window.nav.set_compact(False)
+    check("恢复正常侧边栏宽度",
+          window.nav.width() == theme.SIDEBAR_WIDTH,
+          "%d vs %d" % (window.nav.width(), theme.SIDEBAR_WIDTH))
+
+    from settings_dialog import SettingsDialog
+    settings = SettingsDialog(window)
+    check("设置里有「保存并重启」按钮",
+          hasattr(settings, "restart_btn")
+          and hasattr(settings, "_save_and_restart"))
+    settings.deleteLater()
+
     check("pages.values() 返回真实页面（不是占位）",
           all(type(p).__name__ != "QWidget" for p in window.pages.values()),
           str([type(p).__name__ for p in window.pages.values()]))

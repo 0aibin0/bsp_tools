@@ -139,7 +139,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
 .venv\Scripts\python.exe devtools\check_layout.py      # 布局健康检查：多种窗口尺寸下检测重叠/压缩/越界
 .venv\Scripts\python.exe devtools\check_panel_width.py # 右侧两个面板的文本框必须都是 240px（固定，不随窗口变）
 .venv\Scripts\python.exe devtools\check_wraplabel.py   # 自动换行标签高度是否够（inspect_ui 的盲区）
-.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 355 项（不需要连接设备）
+.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 364 项（不需要连接设备）
 .venv\Scripts\python.exe devtools\check_theme.py       # 浅色/深色令牌完整性与残留检查
 .venv\Scripts\python.exe devtools\check_timing.py      # 时序/带宽公式 + 文本解析 + DCS 包构造
 .venv\Scripts\python.exe devtools\check_multidevice.py # 多设备 -s 注入（保证不会出现两个 -s）
@@ -169,7 +169,11 @@ python devtools\inspect_ui.py --size 1150x760  # 指定窗口尺寸再看
 **改动布局后务必先跑 `check_layout.py`**：Qt 在空间不足时不会报错，而是把控件
 压到互相重叠（表现为文字糊成一团），或让分组框超出滚动区被裁掉。
 
-窗口尺寸：默认 **1360x840**，最小 1300x700。
+窗口尺寸：默认 **1360x840**；最小尺寸按屏幕逻辑可用区自动收
+（正常屏幕 1300x700，1920×1080@150% 这类窄逻辑屏会收到约 1240x633，
+保证窗口不超出屏幕）。逻辑宽度 <1360 或高度 <800 时自动启用紧凑模式：
+侧边栏 208→184、常用工具模块导航 150→132；侧边栏内容放进滚动区，
+快捷操作多到放不下时出竖向滚动条，不再压扁底部按钮。
 
 **右侧「执行结果」面板：分隔条分配 270px，其中文本框实测 240px**（卡片左右各有
 15px 内边距，量文本框宽度就是 240）。面板按模块自动显示：日志分析 / 文件管理 /
@@ -189,7 +193,8 @@ python devtools\inspect_ui.py --size 1150x760  # 指定窗口尺寸再看
 > 调宽度改 `tools_page._apply_split_sizes()` 里的 `output_width = 270`。
 
 之所以默认窗口是 1360：270（面板）+ 610（最宽模块）+ 导航 150 + 侧边栏 208 + 边距
-≈ 1315，取 1360 留余量。窗口小于 1300 时面板退让，内容区优先。
+≈ 1315，取 1360 留余量。窗口小于 1300 时面板退让，内容区优先；
+再窄（如 150% 缩放）则由紧凑模式收窄侧边栏/模块导航，页面自身滚动兜底。
 
 **两个右侧面板的宽度都是固定的，不随窗口变宽而变宽**（想加宽由用户拖分隔条）：
 

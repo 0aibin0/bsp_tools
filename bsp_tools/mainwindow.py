@@ -12,7 +12,7 @@ import os
 import sys
 
 from PyQt5.QtCore import (Qt, QTimer, QDateTime, QPropertyAnimation, QEasingCurve,
-                          QRect, QUrl, QThread, pyqtSignal)
+                          QRect, QUrl, QThread, QProcess, pyqtSignal)
 from PyQt5.QtGui import QIcon, QKeySequence, QDesktopServices
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QLabel,
                              QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
@@ -28,6 +28,40 @@ import theme
 import toolchain
 import ui_widgets
 from sidebar import Sidebar
+
+
+#: 窗口最小尺寸的绝对下限：再小内容会挤成一团，宁可让页内滚动条兜底
+MIN_WINDOW_WIDTH = 960
+MIN_WINDOW_HEIGHT = 560
+#: 逻辑尺寸低于这里视为窄屏/小屏，启用紧凑布局
+COMPACT_BREAKPOINT_WIDTH = 1360
+COMPACT_BREAKPOINT_HEIGHT = 800
+#: 估算窗口边框/标题栏占用的像素：resize() 设的是客户区，外框还要再占一圈
+WINDOW_FRAME_WIDTH = 16
+WINDOW_FRAME_HEIGHT = 48
+
+
+def compute_window_min_size(available):
+    """按屏幕可用区收最小窗口尺寸，避免窗口比屏幕还大。
+
+    1300×700 是内容按三列排布时的舒适下限；但在 1920×1080@150% 下
+    逻辑可用区只有 1280×693，硬性 1300×700 会让窗口超出屏幕，右侧
+    状态栏和设备下拉框看不到。页内（常用工具 / Shell Tools）已有滚动兜底，
+    所以这里可以按可用区收。返回值再夹到绝对下限，防止极端小屏把布局压烂。
+    """
+    width, height = 1300, 700
+    if available is not None and available.width() > 0:
+        width = min(width, available.width() - 40)
+        height = min(height, available.height() - 60)
+    return max(width, MIN_WINDOW_WIDTH), max(height, MIN_WINDOW_HEIGHT)
+
+
+def is_compact_screen(available):
+    """屏幕逻辑尺寸不足时启用紧凑布局（侧边栏/模块导航收窄）。"""
+    if available is None:
+        return False
+    return (available.width() < COMPACT_BREAKPOINT_WIDTH
+            or available.height() < COMPACT_BREAKPOINT_HEIGHT)
 
 
 def _load_int_pair(raw):
@@ -231,14 +265,20 @@ class _DeviceStatusProbe(object):
         def work():
             ok, desc, devices = False, "未连接设备", []
             try:
-                import shell_tools as _shell          # 延迟导入，避免循环引用
-                ok, desc = _shell.probe_device()
+                # 一次 `adb devices` 同时拿到「有没有设备」和「哪些在线」。
+                # 原来分别调 probe_device() 和 online_devices()，启动时白跑
+                # 两遍 adb（每次都要等 server 握手，冷启动能差出几百毫秒）。
+                found, error = toolchain.list_devices_checked()
             except Exception as exc:                  # noqa: BLE001
-                desc = "查询失败（{}）".format(type(exc).__name__)
-            try:
-                devices = toolchain.online_devices()
-            except Exception:                          # noqa: BLE001
-                devices = []
+                found, error = [], str(exc)
+            if error:
+                desc = "adb 不可用（{}）".format(error)
+            elif found:
+                serials = [serial for serial, _state in found]
+                ok = True
+                desc = serials[0] + (" +%d" % (len(serials) - 1)
+                                     if len(serials) > 1 else "")
+                devices = [serial for serial, state in found if state == "device"]
             self._result = (ok, desc, list(devices))
 
         self._thread = threading.Thread(target=work, daemon=True,
@@ -268,7 +308,15 @@ class MainWindow(QMainWindow):
         self._device_probe = None
         self._toast = None
 
+        # 屏幕逻辑可用区：150% 缩放下 1920×1080 只有 1280×693，
+        # 硬编码 1300×700 会放不下。紧凑布局也按这个判断。
+        screen = QApplication.primaryScreen()
+        self._screen_available = (screen.availableGeometry()
+                                  if screen is not None else None)
+        self._compact = is_compact_screen(self._screen_available)
+
         self._build_ui()
+        self.nav.set_compact(self._compact)
         self._build_shortcuts()
         self._start_clock()
 
@@ -297,7 +345,7 @@ class MainWindow(QMainWindow):
                     [self.content_min_width, self.content_min_height]))
             app_config.config().save()
 
-        self.setMinimumSize(1300, 700)
+        self.setMinimumSize(*compute_window_min_size(self._screen_available))
         self._restore_geometry()
 
         self.nav.select(self._restore_page(), emit=True)
@@ -312,11 +360,15 @@ class MainWindow(QMainWindow):
         config = app_config.config()
         width = config.get_int("window_width", 0)
         height = config.get_int("window_height", 0)
-        if width >= 1300 and height >= 700:
+        min_width, min_height = self.minimumWidth(), self.minimumHeight()
+        if width >= min_width and height >= min_height:
             screen = QApplication.primaryScreen()
             if screen is not None:
                 available = screen.availableGeometry()
-                # 拔掉外接屏后原来的坐标可能落在屏幕外，那就只恢复尺寸不恢复位置
+                # 换到更小的屏幕或改了缩放后，上次的尺寸可能比屏幕还大；
+                # 先夹到可用区（扣掉边框），再判断坐标是否还在屏幕里。
+                width = min(width, available.width() - WINDOW_FRAME_WIDTH)
+                height = min(height, available.height() - WINDOW_FRAME_HEIGHT)
                 if not available.intersects(QRect(
                         config.get_int("window_x", 0), config.get_int("window_y", 0),
                         width, height)):
@@ -326,11 +378,23 @@ class MainWindow(QMainWindow):
             x = config.get_int("window_x", -1)
             y = config.get_int("window_y", -1)
             if x >= 0 and y >= 0:
+                if screen is not None:
+                    # 别把窗口挪到可用区外面（右下角最容易露出去）
+                    x = max(available.left(), min(
+                        x, available.right() - width + 1))
+                    y = max(available.top(), min(
+                        y, available.bottom() - height + 1))
                 self.move(x, y)
             return
 
-        self.resize(min(max(1360, self.content_min_width), 1700),
-                    min(max(840, self.content_min_height), 1000))
+        default_width = min(max(1360, self.content_min_width), 1700)
+        default_height = min(max(840, self.content_min_height), 1000)
+        if self._screen_available is not None:
+            default_width = min(default_width,
+                                self._screen_available.width() - WINDOW_FRAME_WIDTH)
+            default_height = min(default_height,
+                                 self._screen_available.height() - WINDOW_FRAME_HEIGHT)
+        self.resize(max(default_width, min_width), max(default_height, min_height))
 
     def _restore_page(self):
         key = app_config.config().get("last_page", "tools")
@@ -349,9 +413,18 @@ class MainWindow(QMainWindow):
         )
 
     def _current_page_key(self):
+        """当前页 key：读 objectName，别遍历 pages.items()。
+
+        `_LazyPageMap.items()` 会把占位页解析成真实页面——关窗保存几何时
+        为了找当前页把所有惰性页面都建出来，白花 100~300ms，页面构造异常
+        还会让关窗变崩。占位页和真实页的 objectName 都是 `page_<key>`，
+        直接取名字是 O(1)，不触发任何构造。
+        """
         current = self.stack.currentWidget()
-        for key, page in self.pages.items():
-            if page is current:
+        name = current.objectName() if current is not None else ""
+        if name.startswith("page_"):
+            key = name[len("page_"):]
+            if key in self._page_factories:
                 return key
         return "tools"
 
@@ -390,6 +463,9 @@ class MainWindow(QMainWindow):
         before = app_config.config().get("toolchain_dir", "")
         dialog = SettingsDialog(self)
         if dialog.exec_() != dialog.Accepted:
+            return
+        if getattr(dialog, "restart_requested", False):
+            self.restart_application()
             return
         after = app_config.config().get("toolchain_dir", "")
         if after != before:
@@ -751,6 +827,9 @@ class MainWindow(QMainWindow):
             return page
         page = factory()
         page.setObjectName(f"page_{key}")
+        setter = getattr(page, "set_compact", None)
+        if self._compact and callable(setter):
+            setter(True)
         placeholder = self.pages.raw_get(key)
         self.pages[key] = page
         if placeholder is not None:
@@ -901,7 +980,26 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.36 (当前)\n"
+                       "v3.2.37 (2026-12-03, 当前)\n"
+                       "  - 启动 / 关窗稳定性：\n"
+                       "    · 关窗保存几何时不再遍历所有惰性页面（原来会把 4 个页面\n"
+                       "      全建出来，实测多花 122ms，页面构造异常还会让关窗变崩）；\n"
+                       "    · 启动设备探测只跑一次 adb devices（原来 probe_device 与\n"
+                       "      online_devices 各跑一遍）；\n"
+                       "    · 设备信息查询线程改成可杀进程，关窗不再干等 4 秒\n"
+                       "      （实测 0.32s 结束）；\n"
+                       "    · adb_commands.log 超过 512KB 时截到 384KB，留出余量，\n"
+                       "      减少反复整文件重写；\n"
+                       "    · 单实例锁提前到建窗口之前，重复双击不再白建界面。\n"
+                       "  - 界面适配：\n"
+                       "    · 最小窗口尺寸按屏幕逻辑可用区自动收：1920×1080@150%\n"
+                       "      下从硬性 1300×700 改为 1240×633，窗口不再超出屏幕；\n"
+                       "    · 窄屏自动紧凑模式：侧边栏 208→184、模块导航 150→132；\n"
+                       "    · 侧边栏套滚动区，快捷操作变多或窗口变矮时出滚动条，\n"
+                       "      不再压扁底栏；\n"
+                       "    · 设置里新增「保存并重启」，改主题后不用手动关开。\n"
+                       "  - selftest 355 → 364 项。\n\n"
+                       "v3.2.36 (2026-12-02)\n"
                        "  - mipi clk 对齐计算表格 t820-lcm-porch.xlsx：结果区去掉\n"
                        "    byte clock（表格里没有它，徒增困惑），只留 mipi clk 一项，\n"
                        "    单位改成 MHz（对齐表 F11=INT(H11/1e6)）。24bpp 时与表格\n"
@@ -1780,6 +1878,46 @@ class MainWindow(QMainWindow):
         self.toast("已删除待更新的文件", "info", 3000)
         return False
 
+    def restart_application(self):
+        """重启自身：主题/图标在启动时绘制，改完只能重启才生效。"""
+        if getattr(sys, "frozen", False):
+            program = sys.executable
+            args = list(sys.argv[1:])
+            workdir = os.path.dirname(os.path.abspath(program))
+        else:
+            program = sys.executable
+            script = os.path.abspath(__file__)
+            args = [script] + list(sys.argv[1:])
+            workdir = os.path.dirname(script)
+
+        # 先保存几何/当前页：新进程可能比旧进程退出更早开始读配置，
+        # 不先写盘的话它会拿到上一次会话的窗口位置。
+        try:
+            self._save_geometry()
+        except Exception:                                   # noqa: BLE001
+            pass
+
+        # 先释放单实例名：新进程要能在旧进程退出前完成 acquire。
+        guard = getattr(self, "_single_instance", None)
+        if guard is not None:
+            guard.release()
+        started, _pid = QProcess.startDetached(program, args, workdir)
+        if not started:
+            if guard is not None:
+                guard.acquire()          # 没起来就把单实例保护抢回来
+            self.toast("重启失败，请手动关闭后重新打开", "error", 3200)
+            return False
+        self.toast("正在重启…", "success", 2000)
+        QTimer.singleShot(0, self._quit_for_restart)
+        return True
+
+    def _quit_for_restart(self):
+        """关窗（停后台线程）后退出，新进程已经由 restart_application 拉起。"""
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
     def _quit_for_update(self):
         """退出前把该存的存上（窗口几何 / 上次页面 / 输入框记忆）。
 
@@ -1818,15 +1956,16 @@ def main():
     # 异常兜底要在建窗口之前装上：窗口构造期崩了同样是"什么都没留下"
     app_runtime.install_excepthook()
 
-    window = MainWindow()
-
-    # 单实例：两个实例会互抢 adb server 与设备锁，第二个直接激活第一个
-    guard = app_runtime.SingleInstance(
-        on_activate=lambda: (window.showNormal(), window.raise_(),
-                             window.activateWindow()))
+    # 单实例先抢：重复双击时，第二个进程不要在退出前白建整个界面；
+    # 先 acquire 也能把「第一个实例还没 listen」的竞态窗口缩到最小。
+    guard = app_runtime.SingleInstance()
     if not guard.acquire():
         print("DisplayTools 已在运行，已激活原窗口。")
         return 0
+
+    window = MainWindow()
+    guard.set_on_activate(lambda: (window.showNormal(), window.raise_(),
+                                   window.activateWindow()))
     window._single_instance = guard          # 保住引用，否则会被回收
 
     # 单文件版解包到 exe 旁边；上一次要是被强杀/崩了，会留下 ~100MB 的 _MEI*

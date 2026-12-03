@@ -1,7 +1,7 @@
 # HANDOFF.md — DisplayTools 项目交接
 
-**最后更新**：2026-12-02
-**本次更新原因**：项目整体移交新 agent 继续开发（原会话上下文即将用尽）
+**最后更新**：2026-12-03
+**本次更新原因**：v3.2.37 性能与界面适配优化发版
 
 ---
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | 仓库根 | `D:\00_project\99_AIBIN\python\bsp_tools\bsp_tools` |
 | 远端 | `git@github.com:0aibin0/bsp_tools.git`，分支 **master**（`main` 已删，CI 只跑 master） |
-| 当前版本 | **v3.2.36**（tag = commit `650b4a6`，CI success） |
+| 当前版本 | **v3.2.37**（性能 / 界面适配优化，tag 见 `git tag --list`） |
 | 应用入口 | `bsp_tools/mainwindow.py`（注意：在 `bsp_tools/` 子目录，**不在仓库根**） |
 | 打包 spec | `bsp_tools/DisplayTools.spec` → 产物 `bsp_tools/dist/DisplayTools.exe`（**文件名永不带版本号**） |
 | 本机数据 | `DisplayTools.json`（exe/源码同目录；config / commands / path_bookmarks 三段，运行时生成、不入库） |
@@ -58,11 +58,12 @@ bsp_tools/dist/DisplayTools.exe  # 最新 exe，「检查更新」从这里取
 `v3.2.32` 代码区等宽字体 → `v3.2.33` 分区行勾选框 →
 `v3.2.34` fastboot devices + 状态栏联动 → `v3.2.35` adb_commands.log
 缓冲轮转（**24 倍**）→ `v3.2.36` mipi clk 对齐表格 + 显示调试精简 +
-power-key 挪侧边栏。
+power-key 挪侧边栏 → `v3.2.37` 启动/关窗稳定性 + 150% 缩放适配 +
+侧边栏滚动 + 设置里保存并重启。
 
 ### 测试基线（当前全绿）
 
-- `devtools/selftest.py`：**355 项**（界面/逻辑/回归断言）
+- `devtools/selftest.py`：**364 项**（界面/逻辑/回归断言）
 - `run_checks.py`：**11 项**（selftest、主题、时序+DCS、initcode 反解、
   布局 5 尺寸、换行标签、面板宽度、说明框、控件尺寸、启动冒烟）= 本地 + CI 同一套
 - `devtools/check_initcode.py`：140 项；`check_timing.py`：含表格公式对照断言
@@ -81,8 +82,7 @@ power-key 挪侧边栏。
 
 ## 3. 当前卡在哪
 
-**无阻塞，没有进行中的任务。** v3.2.36 已发版、CI 绿、工作区干净
-（本次交接仅新增本文件与 `_analysis_artifacts/` 入库）。
+**无阻塞，没有进行中的任务。** v3.2.37 已发版、CI 绿、工作区干净。
 
 等你（新 agent）从用户那里接新需求。
 

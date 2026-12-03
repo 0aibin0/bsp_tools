@@ -73,6 +73,7 @@ class CommonToolsPage(BaseToolPage):
         super(CommonToolsPage, self).__init__(parent)
         self.sections = {}
         self._buttons = {}
+        self._compact = False
 
         # 全页共享的命令执行器：输出落在右侧面板，页面不跳转
         self.runner = CommandRunner(self, title="执行结果")
@@ -306,6 +307,13 @@ class CommonToolsPage(BaseToolPage):
         self.show_section(key)
         self._apply_split_sizes()
 
+    def set_compact(self, compact):
+        """紧凑模式：模块导航收窄，给内容区多留一点宽度。"""
+        self._compact = bool(compact)
+        if hasattr(self, "nav_frame"):
+            self.nav_frame.setFixedWidth(132 if self._compact else 150)
+        self._apply_split_sizes()
+
     def _apply_split_sizes(self):
         """按实际可用宽度校正分栏：优先保证模块内容不被横向裁切。
 
@@ -329,6 +337,8 @@ class CommonToolsPage(BaseToolPage):
         # 输出面板给 270px：卡片左右各有 15px 内边距，所以里面文本框实测 240px
         # （用户按文本框宽度要求 240）。窗口不够宽时优先保内容区，
         # 面板退让但不少于 150px，避免内容被裁。
+        # 注意：紧凑模式也不收窄这里——240px 文本框是固定约定，
+        # 窄屏优先靠内容区滚动 / 侧边栏收窄来腾宽度。
         output_width = 270
         content_width = total - output_width
         if content_width < content_need:

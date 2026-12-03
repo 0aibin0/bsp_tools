@@ -8,7 +8,8 @@
 
 from PyQt5.QtCore import Qt, QSize, pyqtSignal
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                             QPushButton, QFrame, QButtonGroup, QSizePolicy)
+                             QPushButton, QFrame, QButtonGroup, QSizePolicy,
+                             QScrollArea)
 
 import theme
 
@@ -52,8 +53,28 @@ class Sidebar(QFrame):
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
         self._current = None
+        self._compact = False
+        self._brand_sub = None
 
-        layout = QVBoxLayout(self)
+        # 外层滚动区：快捷操作只增不减，系统字体放大或窗口变矮时，
+        # 直接压布局会把底部 footer / 最后几个快捷按钮裁掉。放进滚动区后，
+        # 空间不足就出竖向滚动条，按钮保持原尺寸。
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self.scroll = QScrollArea(self)
+        self.scroll.setObjectName("sidebarScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        outer.addWidget(self.scroll)
+
+        self._content = QWidget()
+        self.scroll.setWidget(self._content)
+
+        layout = QVBoxLayout(self._content)
         layout.setContentsMargins(12, 16, 12, 14)
         layout.setSpacing(4)
 
@@ -68,7 +89,7 @@ class Sidebar(QFrame):
     # ---------- 构建 ----------
 
     def _build_brand(self):
-        box = QWidget(self)
+        box = QWidget(self._content)
         row = QHBoxLayout(box)
         row.setContentsMargins(4, 0, 0, 0)
         row.setSpacing(10)
@@ -92,16 +113,27 @@ class Sidebar(QFrame):
         texts.addWidget(sub)
         row.addLayout(texts)
         row.addStretch()
+        self._brand_sub = sub
         return box
 
     def _make_separator(self):
-        line = QFrame(self)
+        line = QFrame(self._content)
         line.setObjectName("sidebarSep")
         line.setFrameShape(QFrame.NoFrame)
         line.setFixedHeight(1)
         return line
 
     # ---------- 公开 API ----------
+
+    def set_compact(self, compact):
+        """紧凑模式：窄屏下收窄侧边栏，并隐藏品牌副标题避免被裁。"""
+        self._compact = bool(compact)
+        self.setFixedWidth(theme.SIDEBAR_COMPACT_WIDTH if self._compact
+                            else theme.SIDEBAR_WIDTH)
+        margin = 10 if self._compact else 12
+        self._nav_layout.setContentsMargins(margin, 16, margin, 14)
+        if self._brand_sub is not None:
+            self._brand_sub.setVisible(not self._compact)
 
     def add_section(self, title):
         """添加一个分组小标题。"""

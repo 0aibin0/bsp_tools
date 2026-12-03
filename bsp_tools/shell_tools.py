@@ -391,6 +391,9 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
 
     #: adb_commands.log 的上限：超过就只留末尾这么多
     LOG_KEEP_BYTES = 512 * 1024
+    #: 截断后保留的末尾大小。留出 LOG_KEEP_BYTES - LOG_TRIM_TARGET_BYTES
+    #: 的余量，避免每次 flush 都刚好又越过上限、反复重写整个文件。
+    LOG_TRIM_TARGET_BYTES = 384 * 1024
     #: 攒够这么多字符再真正写盘，避免每行都 open/close 一次文件
     LOG_FLUSH_CHARS = 8192
 
@@ -426,12 +429,19 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self._trim_log(log_file_path)
 
     def _trim_log(self, path):
-        """日志超过上限时只保留末尾部分，避免无限增长。"""
+        """日志超过上限时只保留末尾部分，避免无限增长。
+
+        截到 LOG_TRIM_TARGET_BYTES 而不是刚好 LOG_KEEP_BYTES：如果每次都
+        截到上限，下一批输出又会立刻超限，等于每 8KB 就把 512KB 整个重写
+        一遍（写放大 60 倍）。留 128KB 余量后，同样的输出量只需重写 1/3
+        的次数，日志内容本身不变。
+        """
         try:
             if os.path.getsize(path) <= self.LOG_KEEP_BYTES:
                 return
+            keep = min(self.LOG_TRIM_TARGET_BYTES, self.LOG_KEEP_BYTES)
             with open(path, "rb") as handle:
-                handle.seek(-self.LOG_KEEP_BYTES, os.SEEK_END)
+                handle.seek(-keep, os.SEEK_END)
                 tail = handle.read()
             with open(path, "wb") as handle:
                 handle.write(b"[... earlier adb_commands.log trimmed ...]\n")

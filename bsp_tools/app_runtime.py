@@ -30,7 +30,20 @@ class SingleInstance(QObject):
     def __init__(self, on_activate=None, parent=None):
         super().__init__(parent)
         self._on_activate = on_activate
+        self._pending_activate = False
         self._server = None
+
+    def set_on_activate(self, callback):
+        """设置「第二个实例来敲门」时的回调。
+
+        main() 里先 acquire 再建窗口：窗口还没建好时回调可以是空的，
+        建好后用这个方法补上，避免为了拿回调引用而把建窗口提前。
+        窗口构建期间收到的激活请求先记下来，回调补上后立即执行。
+        """
+        self._on_activate = callback
+        if callable(callback) and self._pending_activate:
+            self._pending_activate = False
+            callback()
 
     def acquire(self):
         """True = 本进程是第一个实例；False = 已有实例在跑（已请求它激活）。"""
@@ -49,6 +62,21 @@ class SingleInstance(QObject):
         self._server.newConnection.connect(self._on_connection)
         return bool(self._server.listen(SERVER_NAME))
 
+    def release(self):
+        """释放单实例名（重启前调用，让新进程能立刻成为第一个实例）。
+
+        正常情况下靠进程退出由系统回收；但「设置里点保存并重启」时新旧
+        进程会短暂重叠，不先释放的话新进程会连到旧实例并请求激活，
+        然后旧实例退出——结果一个窗口都不剩。
+        """
+        if self._server is not None:
+            try:
+                self._server.close()
+            finally:
+                self._server = None
+            QLocalServer.removeServer(SERVER_NAME)
+        self._pending_activate = False
+
     def _on_connection(self):
         if self._server is None:
             return
@@ -62,6 +90,9 @@ class SingleInstance(QObject):
             conn.disconnectFromServer()
         if callable(self._on_activate):
             self._on_activate()
+        else:
+            # 窗口还没建好：先记下，等 set_on_activate 补上回调再激活
+            self._pending_activate = True
 
 
 def cleanup_stale_boot_dirs(min_age_seconds=1800):

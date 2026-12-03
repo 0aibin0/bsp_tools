@@ -124,24 +124,45 @@ def serial_args():
     return ["-s", _selected_serial] if _selected_serial else []
 
 
-def list_devices(timeout=6):
-    """返回 [(序列号, 状态)]，失败返回空列表。"""
+def parse_devices(output):
+    """把 `adb devices` 输出解析成 [(序列号, 状态)]。
+
+    跳过标题行、空行和 `* daemon ...` 之类的提示行；`offline` / `unauthorized`
+    也保留在结果里，由调用方决定算不算在线。
+    """
+    devices = []
+    for line in (output or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("*"):
+            continue
+        if line.lower().startswith("list of devices"):
+            continue
+        parts = line.split()
+        if len(parts) >= 2:
+            devices.append((parts[0], parts[1]))
+    return devices
+
+
+def list_devices_checked(timeout=6):
+    """返回 ([(序列号, 状态)], 错误文本或 None)。
+
+    与 list_devices() 的区别：adb 不可用时能拿到错误原因，供启动探测显示
+    「adb 不可用（...）」而不是笼统的「未连接设备」。
+    """
     try:
         import subprocess
         out = subprocess.run(
             "{} devices".format(shell_exe("adb")), shell=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=timeout).stdout.decode(errors="replace")
-    except Exception:                                      # noqa: BLE001
-        return []
-    devices = []
-    for line in out.splitlines()[1:]:
-        line = line.strip()
-        if not line or line.startswith("*"):
-            continue
-        parts = line.split()
-        if len(parts) >= 2:
-            devices.append((parts[0], parts[1]))
+    except Exception as exc:                               # noqa: BLE001
+        return [], str(exc)
+    return parse_devices(out), None
+
+
+def list_devices(timeout=6):
+    """返回 [(序列号, 状态)]，失败返回空列表。"""
+    devices, _error = list_devices_checked(timeout)
     return devices
 
 

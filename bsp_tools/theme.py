@@ -161,7 +161,7 @@ def current_mode():
 
 # 版本信息
 APP_NAME = "DisplayTools"
-APP_VERSION = "v3.2.36"
+APP_VERSION = "v3.2.37"
 APP_AUTHOR = "a1bin"
 
 # ===== 尺寸 =====
@@ -170,6 +170,8 @@ RADIUS_SM = 8
 GAP = 10
 PAD = 14
 SIDEBAR_WIDTH = 208
+#: 紧凑模式下的侧边栏宽度（屏幕逻辑尺寸不足时由主窗口启用）
+SIDEBAR_COMPACT_WIDTH = 184
 
 # 中文优先字体族
 FONT_FAMILY = '"Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif'

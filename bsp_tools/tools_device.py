@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
 import theme
 import toolchain
 import ui_widgets as W
+from command_runner import kill_process_tree
 
 
 QUERIES = [
@@ -51,26 +52,40 @@ class QueryWorker(QThread):
         super().__init__(parent)
         self.queries = queries
         self._stop = False
+        self._process = None
 
     def run(self):
         for key, command in self.queries:
             if self._stop:
                 break
             try:
-                out = subprocess.run(
+                # 用 Popen 而不是 run()：stop() 里能直接杀掉进程树。
+                # 原来 stop() 只置一个布尔位，当前这条 adb 命令要自己跑完
+                # （最长 12s），关窗时 wait(4000) 就得干等 4 秒。
+                self._process = subprocess.Popen(
                     f'{toolchain.adb_shell()} shell "{command}"', shell=True,
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    timeout=12).stdout.decode(errors='replace')
-            except subprocess.TimeoutExpired:
-                out = "(超时)"
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                try:
+                    raw, _err = self._process.communicate(timeout=12)
+                except subprocess.TimeoutExpired:
+                    kill_process_tree(self._process)
+                    self._process.communicate()
+                    out = "(超时)"
+                else:
+                    out = raw.decode(errors='replace')
             except Exception as e:
                 self.failed.emit(f"{key}: {e}")
                 continue
+            finally:
+                self._process = None
+            if self._stop:
+                break
             self.result.emit(key, out.strip())
         self.done.emit()
 
     def stop(self):
         self._stop = True
+        kill_process_tree(self._process)
 
 
 class DeviceInfoSection(QWidget):

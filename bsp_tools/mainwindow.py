@@ -998,7 +998,13 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.38 (2026-12-03, 当前)\n"
+                       "v3.2.39 (2026-12-03, 当前)\n"
+                       "  - 显示调试 · 背光卡重新排版：亮度条固定 150px，不再被\n"
+                       "    右侧按钮挤成一条缝；读取 / 读 actual / 写节点分两行摆放；\n"
+                       "  - 删除亮度表功能：移除「亮度表…」按钮、brightness_map.py、\n"
+                       "    brightness_map_dialog.py 及相关自测。\n"
+                       "  - selftest 388 → 371 项。\n\n"
+                       "v3.2.38 (2026-12-03)\n"
                        "  - 新功能：\n"
                        "    · 时序参数预设：命名保存 / 载入 / 删除 / 导出 txt；\n"
                        "    · 常用工具新增「无线调试」：tcpip 5555 / connect /\n"

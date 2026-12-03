@@ -196,22 +196,25 @@ class DisplayDebugSection(QWidget):
         # 「写节点」要能直接填 818 这种真实 DBV 值，0..255 根本到不了。
         self.node_max = NODE_MAX_DEFAULT
 
+        # 第 1 行：滑块保持固定长度，不再被右边的按钮挤成一条缝
         row = card.add_row()
+        row.setSpacing(6)
         row.addWidget(W.field_label("亮度", card))
         self.bright_slider = QSlider(Qt.Horizontal, card)
         self.bright_slider.setRange(0, self.node_max)
         self.bright_slider.setValue(self.node_max // 2)
+        self.bright_slider.setFixedWidth(150)
         self.bright_slider.setMinimumHeight(28)
         self.bright_slider.setToolTip(
             "节点亮度（0..max_brightness）；「设置」会折算成框架的 0..{}".format(
                 FRAMEWORK_MAX))
         self.bright_slider.valueChanged.connect(self._on_bright_changed)
-        row.addWidget(self.bright_slider, 1)
+        row.addWidget(self.bright_slider)
 
         self.bright_value = QLineEdit(card)
         self.bright_value.setText(str(self.node_max // 2))
         self.bright_value.setAlignment(Qt.AlignCenter)
-        self.bright_value.setFixedWidth(58)
+        self.bright_value.setFixedWidth(54)
         self.bright_value.setToolTip("节点值，可直接填 818 这类 DBV 值")
         self.bright_value.returnPressed.connect(self._on_bright_typed)
         row.addWidget(self.bright_value)
@@ -220,22 +223,14 @@ class DisplayDebugSection(QWidget):
         self.bright_set_btn.setToolTip(
             "走框架：settings put system screen_brightness（按 {}:{} 折算）".format(
                 FRAMEWORK_MAX, self.node_max))
-        # 定宽：不定宽的话按钮会把滑块挤到 100px 以下（按钮的 sizeHint 也能吸收空白）
-        self.bright_set_btn.setFixedWidth(62)
+        self.bright_set_btn.setFixedWidth(58)
         self.bright_set_btn.clicked.connect(self.set_brightness)
         row.addWidget(self.bright_set_btn)
+        row.addStretch()
 
-        # 直接写背光节点：框架那层有亮度曲线，值会被改写；调屏体时经常要
-        # 直接改 PWM 节点看真实效果
-        self.bright_node_btn = W.soft_button("写节点", "upload", card)
-        # 带图标，80px 放不下（check_layout 会报"文字裁切"），给到 96
-        self.bright_node_btn.setFixedWidth(96)
-        self.bright_node_btn.setToolTip(
-            "直接写 {}（按顺序试）".format(" / ".join(BACKLIGHT_DIRS)))
-        self.bright_node_btn.clicked.connect(self.set_brightness_node)
-        row.addWidget(self.bright_node_btn)
-
+        # 第 2 行：读取 + 量程提示
         row2 = card.add_row()
+        row2.setSpacing(6)
         get_btn = W.soft_button("读取", "refresh", card)
         get_btn.setToolTip("读 settings 值 + 背光节点的 brightness / max_brightness")
         get_btn.clicked.connect(self.get_brightness)
@@ -246,7 +241,6 @@ class DisplayDebugSection(QWidget):
             "勾选后额外读 actual_brightness（max_brightness 每次都会读，用来对齐量程）")
         row2.addWidget(self.bright_max_check)
 
-        # 量程提示必须单行：横排里放自动换行标签会把行高顶起来（本月踩过）
         self.bright_hint = QLabel("", card)
         self.bright_hint.setStyleSheet(
             "color: {}; font-size: 12px; background: transparent;".format(
@@ -255,19 +249,24 @@ class DisplayDebugSection(QWidget):
         row2.addStretch()
         self._update_bright_hint()
 
-        # 亮度表生成/校验：放**标题行**里（add_trailing 不占卡片高度）。
-        # 之前单独加一行，把背光卡顶高 39px → 整页超过 721 → 结果网格又被压扁。
-        map_btn = W.soft_button("亮度表…", "grid", card)
-        map_btn.setToolTip(
-            "生成 / 校验 screenBrightnessMap：value 与 nits 必须非递减，"
-            "HBM 要并进顶层表——写错会导致整表被丢弃、system_server 崩溃重启")
-        map_btn.clicked.connect(self.open_brightness_map)
-        card.add_trailing(map_btn)
+        # 第 3 行：写节点 + 一句短说明（完整路径在 tooltip 里）
+        row3 = card.add_row()
+        row3.setSpacing(6)
+        self.bright_node_btn = W.soft_button("写节点", "upload", card)
+        self.bright_node_btn.setFixedWidth(96)
+        self.bright_node_btn.setToolTip(
+            "直接写 {}（按顺序试），需要 root".format(" / ".join(BACKLIGHT_DIRS)))
+        self.bright_node_btn.clicked.connect(self.set_brightness_node)
+        row3.addWidget(self.bright_node_btn)
 
-        card.add(W.heading(
-            "节点路径按平台不同：「设置」走框架 settings（0..{0}），"
-            "「写节点」直接写 sysfs（0..{1}，改的是真实 PWM 值，需要 root）。".format(
-                FRAMEWORK_MAX, self.node_max), card))
+        self.bright_node_note = W.ElidedLabel(
+            "节点值直接写 sysfs，改的是真实 PWM（需 root）", card)
+        self.bright_node_note.setStyleSheet(
+            "color: {}; font-size: 12px; background: transparent;".format(
+                theme.TEXT_FAINT))
+        self.bright_node_note.setToolTip(
+            "节点路径按平台不同：{}".format(" / ".join(BACKLIGHT_DIRS)))
+        row3.addWidget(self.bright_node_note, 1)
         return card
 
     def _build_mode_card(self):
@@ -756,11 +755,6 @@ class DisplayDebugSection(QWidget):
         value = self._last_int(output)
         if value is not None:
             self.bright_slider.setValue(max(0, min(self.node_max, value)))
-
-    def open_brightness_map(self):
-        """打开亮度表（screenBrightnessMap）生成/校验对话框。"""
-        import brightness_map_dialog          # 延迟导入：只在点按钮时才建对话框
-        brightness_map_dialog.BrightnessMapDialog(self).exec_()
 
     def refresh_from_device(self, quiet=True):
         """静默读一次设备当前状态（进页面时调，不写结果面板也不弹 toast）。

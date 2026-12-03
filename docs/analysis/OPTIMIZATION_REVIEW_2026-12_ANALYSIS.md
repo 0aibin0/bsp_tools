@@ -343,6 +343,12 @@ Android debug 命令扩充——都已有明确否决/等待记录，别重复�
 新增模块：`app_presets.py`（命名预设通用读写）、`config_transfer.py`（导入导出）。
 `app_data.py` 改为保留未知列表段，避免新增预设段在加载时被丢掉。
 
+### 后续 v3.2.39（显示调试微调）
+
+- 背光卡重排：亮度条固定 150px，读取 / 读 actual / 写节点分两行，节点说明收成单行省略 + tooltip。
+- 删除亮度表功能：显示调试「亮度表…」按钮、`brightness_map.py`、`brightness_map_dialog.py` 及相关自测全部移除。
+- selftest 388 → 371 项。
+
 ---
 
 ## 附：本次测量脚本与命令

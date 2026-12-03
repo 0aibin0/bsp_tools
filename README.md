@@ -2,7 +2,7 @@
 
 > BSP / LCM 屏体调试工具集 —— PyQt5 单窗口桌面应用，把屏体调试要用的命令、计算和取证固化成一键操作。
 
-[![version](https://img.shields.io/badge/version-v3.2.38-2f6bff)](#版本与发版)
+[![version](https://img.shields.io/badge/version-v3.2.39-2f6bff)](#版本与发版)
 [![python](https://img.shields.io/badge/python-3.11-3776ab)](https://www.python.org/)
 [![pyqt5](https://img.shields.io/badge/PyQt5-5.15.10-41cd52)](https://pypi.org/project/PyQt5/)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](#环境要求)
@@ -45,7 +45,7 @@
 | --- | --- |
 | **日志分析** | logcat / dmesg 流式抓取（含 `dmesg -w` 实时）、关键字与正则过滤、只看错误、命中高亮、导出 |
 | **设备信息** | 型号 / 系统 / 屏幕 / 温度 / 电量看板，一键导出 Markdown 报告 |
-| **显示调试** | 背光（settings 或直写 sysfs，节点量程按 `max_brightness` 自动对齐）、分辨率、刷新率、**时序 / 带宽计算**、**屏幕 DPI（正算 / 反算）**、**亮度表生成与校验** |
+| **显示调试** | 背光（settings 或直写 sysfs，节点量程按 `max_brightness` 自动对齐）、分辨率、刷新率、**时序 / 带宽计算**、**屏幕 DPI（正算 / 反算）** |
 | **现场包** | 一键抓 18 项现场证据打包 zip，可对每台在线设备各抓一份 |
 | **触摸调试** | 点击 / 滑动 / 按键注入、触摸可视化开关、`getevent` 抓取 |
 | **系统调试** | 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启 |
@@ -60,8 +60,6 @@
 >   参数支持从剪贴板粘 spec/dmesg 片段自动解析，或跑 `dumpsys display` 从设备读。
 >   算例见 [t820-lcm-porch.xlsx](t820-lcm-porch.xlsx) 与 [t820-lcm-porch 说明](docs/t820-lcm-porch-说明.md)。
 > - **屏幕 DPI**：给分辨率 + 对角线（或物理宽高）算 PPI 与点距；反过来也能由目标 PPI 反推需要多大的屏。
-> - **亮度表**：生成 / 校验 `screenBrightnessMap`，强制 value 与 nits 非递减、HBM 并入顶层表，
->   并算出 `transitionPoint`——写错会让整表被丢弃、`system_server` 崩溃重启。
 
 ### 全局能力
 
@@ -161,8 +159,6 @@ bsp_tools/                      # 仓库根目录
 │  ├─ initcode_builder.py       #   Initcode 正反向转换
 │  ├─ lk_to_kernel.py / kernel_to_lk.py / lk_to_bat.py   # LK 系列转换
 │  ├─ timing.py                 #   时序 / 带宽计算（纯函数）
-│  ├─ brightness_map.py         #   亮度表解析 / 校验 / XML 生成（纯函数）
-│  ├─ brightness_map_dialog.py  #   亮度表对话框
 │  ├─ ui_*.py / ui_*.ui         #   Qt Designer 生成的界面代码与源文件
 │  ├─ icon_img/                 #   图标资源
 │  └─ dist/DisplayTools.exe     #   打包产物（仓库只保留最新一个，供自更新下载）
@@ -238,7 +234,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
   失败则当前版本不动，避免半截 exe 换上去后新版本起不来。
 - 仓库若改为私有：在本机数据文件的 `config` 段加 `"update_token": "ghp_xxx"`。
 
-当前版本：**v3.2.38**
+当前版本：**v3.2.39**
 
 ---
 

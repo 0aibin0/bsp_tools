@@ -1,7 +1,7 @@
 # HANDOFF.md — DisplayTools 项目交接
 
 **最后更新**：2026-12-03
-**本次更新原因**：v3.2.38 新功能与显示调试界面调整发版
+**本次更新原因**：v3.2.39 背光卡布局调整与亮度表功能删除
 
 ---
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | 仓库根 | `D:\00_project\99_AIBIN\python\bsp_tools\bsp_tools` |
 | 远端 | `git@github.com:0aibin0/bsp_tools.git`，分支 **master**（`main` 已删，CI 只跑 master） |
-| 当前版本 | **v3.2.38**（新功能 + 显示调试界面调整，tag 见 `git tag --list`） |
+| 当前版本 | **v3.2.39**（背光卡布局 + 亮度表删除，tag 见 `git tag --list`） |
 | 应用入口 | `bsp_tools/mainwindow.py`（注意：在 `bsp_tools/` 子目录，**不在仓库根**） |
 | 打包 spec | `bsp_tools/DisplayTools.spec` → 产物 `bsp_tools/dist/DisplayTools.exe`（**文件名永不带版本号**） |
 | 本机数据 | `DisplayTools.json`（exe/源码同目录；config / commands / path_bookmarks 三段，运行时生成、不入库） |
@@ -60,11 +60,12 @@ bsp_tools/dist/DisplayTools.exe  # 最新 exe，「检查更新」从这里取
 缓冲轮转（**24 倍**）→ `v3.2.36` mipi clk 对齐表格 + 显示调试精简 +
 power-key 挪侧边栏 → `v3.2.37` 启动/关窗稳定性 + 150% 缩放适配 +
 侧边栏滚动 + 设置里保存并重启 → `v3.2.38` 时序预设 / 无线调试 /
-命令面板最近使用 / 配置导入导出 / 日志过滤预设 + 显示调试精简。
+命令面板最近使用 / 配置导入导出 / 日志过滤预设 + 显示调试精简 →
+`v3.2.39` 背光卡布局调整 + 亮度表功能删除。
 
 ### 测试基线（当前全绿）
 
-- `devtools/selftest.py`：**388 项**（界面/逻辑/回归断言）
+- `devtools/selftest.py`：**371 项**（界面/逻辑/回归断言）
 - `run_checks.py`：**11 项**（selftest、主题、时序+DCS、initcode 反解、
   布局 5 尺寸、换行标签、面板宽度、说明框、控件尺寸、启动冒烟）= 本地 + CI 同一套
 - `devtools/check_initcode.py`：140 项；`check_timing.py`：含表格公式对照断言
@@ -83,7 +84,7 @@ power-key 挪侧边栏 → `v3.2.37` 启动/关窗稳定性 + 150% 缩放适配 
 
 ## 3. 当前卡在哪
 
-**无阻塞，没有进行中的任务。** v3.2.38 已发版、CI 绿、工作区干净。
+**无阻塞，没有进行中的任务。** v3.2.39 已发版、CI 绿、工作区干净。
 
 等你（新 agent）从用户那里接新需求。
 

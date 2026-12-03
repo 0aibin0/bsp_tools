@@ -31,7 +31,6 @@ from tools_device import DeviceInfoSection         # noqa: E402
 from tools_files import FileManagerSection         # noqa: E402
 import tools_display as display_mod                # noqa: E402
 import shell_tools as shell_module                 # noqa: E402
-import brightness_map as bmap                      # noqa: E402
 from tools_perf import PerfSection                 # noqa: E402
 
 FAILURES = []
@@ -752,83 +751,6 @@ def main():
                   not display.dpi_target.isHidden(),
                   display.dpi_diag.isHidden(),
                   display.dpi_phys_w.isHidden()))
-
-        # --- 亮度表：解析 / 单调性校验 / XML 生成 ---
-        pts, probs = bmap.parse_points(
-            "0.0 1.0\n0.5 120   # 中间点\n0.8 800\n1.0 1200 HBM\n")
-        check("亮度表：解析出 4 个点且无语法问题",
-              len(pts) == 4 and probs == [], str(probs))
-        check("亮度表：HBM 只落在最后一个点",
-              [p["hbm"] for p in pts] == [False, False, False, True],
-              str([p["hbm"] for p in pts]))
-        check("亮度表：合法表校验通过", bmap.validate_points(pts) == [],
-              str(bmap.validate_points(pts)))
-        check("亮度表：transitionPoint = 最后一个非 HBM 点",
-              abs(bmap.transition_point(pts) - 0.8) < 1e-9,
-              str(bmap.transition_point(pts)))
-
-        bad_value = [{"value": 0.0, "nits": 1.0, "hbm": False, "line": 1},
-                     {"value": 0.5, "nits": 120.0, "hbm": False, "line": 2},
-                     {"value": 0.4, "nits": 200.0, "hbm": False, "line": 3}]
-        check("亮度表：value 递减被抓出来",
-              "value 必须非递减" in " ".join(bmap.validate_points(bad_value)),
-              " ".join(bmap.validate_points(bad_value)))
-
-        bad_nits = [{"value": 0.0, "nits": 100.0, "hbm": False, "line": 1},
-                    {"value": 0.1, "nits": 50.0, "hbm": False, "line": 2}]
-        check("亮度表：nits 递减被抓出来",
-              "nits 必须非递减" in " ".join(bmap.validate_points(bad_nits)))
-
-        out_of_range = [{"value": -0.1, "nits": 1.0, "hbm": False, "line": 1},
-                        {"value": 1.2, "nits": 2.0, "hbm": False, "line": 2}]
-        check("亮度表：value 超出 0..1 被抓出来",
-              "超出 0..1" in " ".join(bmap.validate_points(out_of_range)))
-
-        hbm_mid = [{"value": 0.0, "nits": 1.0, "hbm": False, "line": 1},
-                   {"value": 0.5, "nits": 50.0, "hbm": True, "line": 2},
-                   {"value": 0.8, "nits": 800.0, "hbm": False, "line": 3}]
-        check("亮度表：HBM 不连续被抓出来",
-              "HBM 点必须连续" in " ".join(bmap.validate_points(hbm_mid)))
-
-        all_hbm = [{"value": 0.0, "nits": 1.0, "hbm": True, "line": 1},
-                   {"value": 1.0, "nits": 2.0, "hbm": True, "line": 2}]
-        check("亮度表：全是 HBM 算不出 transitionPoint",
-              bmap.transition_point(all_hbm) is None
-              and "算不出 transitionPoint"
-              in " ".join(bmap.validate_points(all_hbm)),
-              str(bmap.transition_point(all_hbm)))
-
-        xml = bmap.to_xml(pts)
-        check("亮度表：XML 有 4 个 point 且标签闭合",
-              xml.count("<point>") == 4
-              and xml.startswith("<screenBrightnessMap>")
-              and xml.rstrip().endswith("</screenBrightnessMap>"),
-              xml.split("\n")[0])
-        check("亮度表：value 保留 6 位小数",
-              "<value>0.500000</value>" in xml, xml[:80])
-        check("亮度表：summary 带 transitionPoint",
-              "transitionPoint" in bmap.summary(pts), bmap.summary(pts))
-        check("亮度表：DBV 与 value 互转（818 ↔ 0.8）",
-              bmap.value_to_dbv(0.8) == 818
-              and bmap.value_to_dbv(bmap.dbv_to_value(818)) == 818,
-              str(bmap.value_to_dbv(0.8)))
-
-        from brightness_map_dialog import BrightnessMapDialog
-        dialog = BrightnessMapDialog(window)
-        ok, _pts, _probs = dialog.on_check()
-        check("亮度表对话框：默认样例校验通过", ok is True, dialog.status.text())
-        built = dialog.on_build()
-        check("亮度表对话框：能生成 XML",
-              built is not None and "<screenBrightnessMap>" in built,
-              str(built and built[:40]))
-        check("亮度表对话框：提示 transitionPoint 写在外层",
-              "transitionPoint" in dialog.output_edit.toPlainText(),
-              dialog.output_edit.toPlainText()[-90:])
-        dialog.input_edit.setPlainText("0.5 100\n0.2 50\n")
-        ok2, _p, probs2 = dialog.on_check()
-        check("亮度表对话框：递减表被拒绝", ok2 is False and bool(probs2),
-              dialog.status.text())
-        dialog.close()
 
         display.dpi_mode.setCurrentIndex(0)
         display.reset_timing()

@@ -998,7 +998,13 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.39 (2026-12-03, 当前)\n"
+                       "v3.2.40 (2026-12-03, 当前)\n"
+                       "  - 设置里新增「环境自检」：检查 adb / fastboot 实际路径、\n"
+                       "    版本、adb server 与设备状态（device / unauthorized /\n"
+                       "    offline），并给出处理建议；支持后台检测和复制报告。\n"
+                       "  - 不随包分发 platform-tools，文件大小不变。\n"
+                       "  - selftest 371 → 375 项。\n\n"
+                       "v3.2.39 (2026-12-03)\n"
                        "  - 显示调试 · 背光卡重新排版：亮度条固定 150px，不再被\n"
                        "    右侧按钮挤成一条缝；读取 / 读 actual / 写节点分两行摆放；\n"
                        "  - 删除亮度表功能：移除「亮度表…」按钮、brightness_map.py、\n"

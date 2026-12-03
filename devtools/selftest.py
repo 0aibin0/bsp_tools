@@ -389,6 +389,19 @@ def main():
     check("设置里有「保存并重启」按钮",
           hasattr(settings, "restart_btn")
           and hasattr(settings, "_save_and_restart"))
+    check("设置里有「环境自检」入口",
+          hasattr(settings, "diag_btn")
+          and hasattr(settings, "_open_diagnostics"))
+
+    from env_diagnostics import judge, device_advice
+    summary_bad, tone_bad = judge(False, [], False)
+    check("环境自检：adb 不可用判为异常",
+          tone_bad == "bad" and "异常" in summary_bad, summary_bad)
+    summary_none, tone_none = judge(True, [], True)
+    check("环境自检：未连设备不算环境错误",
+          tone_none == "ok" and "未连接设备" in summary_none, summary_none)
+    advice = " ".join(device_advice([("ABC123", "unauthorized")]))
+    check("环境自检：未授权提示点「允许」", "允许" in advice, advice)
     settings.deleteLater()
 
     check("pages.values() 返回真实页面（不是占位）",

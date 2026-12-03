@@ -94,6 +94,21 @@ class SettingsDialog(QDialog):
             status_layout.addWidget(label)
         layout.addWidget(self.status_box)
 
+        diag_row = QHBoxLayout()
+        diag_row.setSpacing(8)
+        self.diag_btn = W.soft_button("环境自检", "activity", self)
+        self.diag_btn.setToolTip(
+            "检查 adb / fastboot 路径、版本、adb server 与设备状态，"
+            "并给出可执行建议")
+        self.diag_btn.clicked.connect(self._open_diagnostics)
+        diag_row.addWidget(self.diag_btn)
+        diag_hint = QLabel(
+            "检查路径、版本、server 与设备状态（不改配置、不装驱动）", self)
+        diag_hint.setProperty("hint", True)
+        diag_row.addWidget(diag_hint)
+        diag_row.addStretch()
+        layout.addLayout(diag_row)
+
         layout.addWidget(W.separator(self))
 
         layout.addWidget(W.heading("界面"))
@@ -270,6 +285,13 @@ class SettingsDialog(QDialog):
         else:
             self.dir_edit.setText("")
             self.status_box.setToolTip("没找到 platform-tools，请手动指定目录")
+
+    def _open_diagnostics(self):
+        """用当前输入框里的目录做一次环境自检（不要求先保存）。"""
+        from env_diagnostics_dialog import EnvDiagnosticsDialog
+
+        EnvDiagnosticsDialog(
+            self, toolchain_dir=self.dir_edit.text().strip()).exec_()
 
     def _refresh_status(self):
         """按当前输入实时试算，避免"保存了才发现路径写错"。"""

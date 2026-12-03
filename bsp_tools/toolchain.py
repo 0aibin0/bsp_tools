@@ -54,15 +54,20 @@ def _resolve(setting, directory, name):
     return None
 
 
-def configured(name):
-    """用户在设置里指定且确实存在的路径；没配置或路径无效返回 None。"""
+def configured(name, toolchain_dir=None):
+    """用户在设置里指定且确实存在的路径；没配置或路径无效返回 None。
+
+    toolchain_dir 用于「环境自检」临时试算设置框里还没保存的目录；
+    传 None 时读已保存的配置。
+    """
     cfg = app_config.config()
-    return _resolve(cfg.get("{}_path".format(name)), cfg.get("toolchain_dir"), name)
+    directory = cfg.get("toolchain_dir") if toolchain_dir is None else toolchain_dir
+    return _resolve(cfg.get("{}_path".format(name)), directory, name)
 
 
-def exe_path(name):
+def exe_path(name, toolchain_dir=None):
     """真实可执行文件路径（QProcess / 存在性检查用）。"""
-    found = configured(name)
+    found = configured(name, toolchain_dir)
     if found:
         return found
     return shutil.which(name) or name
@@ -175,16 +180,16 @@ def adb_program_args(args):
     return exe_path("adb"), serial_args() + list(args)
 
 
-def available(name):
+def available(name, toolchain_dir=None):
     """该工具是否真的能找到（用于启动自检）。"""
-    if configured(name):
+    if configured(name, toolchain_dir):
         return True
     return bool(shutil.which(name))
 
 
-def describe(name):
+def describe(name, toolchain_dir=None):
     """给状态栏/设置界面看的一行说明。"""
-    found = configured(name)
+    found = configured(name, toolchain_dir)
     if found:
         return "{}：{}（手动指定）".format(name, found)
     found = shutil.which(name)
@@ -216,6 +221,7 @@ def detect_platform_tools():
     return None
 
 
-def detect_report():
+def detect_report(toolchain_dir=None):
     """启动自检用：两个工具的可用状态。"""
-    return {name: available(name) for name in ("adb", "fastboot")}
+    return {name: available(name, toolchain_dir)
+            for name in ("adb", "fastboot")}

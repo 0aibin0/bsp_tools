@@ -2,7 +2,7 @@
 
 > BSP / LCM 屏体调试工具集 —— PyQt5 单窗口桌面应用，把屏体调试要用的命令、计算和取证固化成一键操作。
 
-[![version](https://img.shields.io/badge/version-v3.2.39-2f6bff)](#版本与发版)
+[![version](https://img.shields.io/badge/version-v3.2.40-2f6bff)](#版本与发版)
 [![python](https://img.shields.io/badge/python-3.11-3776ab)](https://www.python.org/)
 [![pyqt5](https://img.shields.io/badge/PyQt5-5.15.10-41cd52)](https://pypi.org/project/PyQt5/)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](#环境要求)
@@ -69,6 +69,7 @@
 | 多设备切换 | 状态栏下拉选设备，选定后所有命令自动带 `-s`，选择会记住 |
 | 深浅色主题 | 跟随系统 / 浅色 / 深色（改主题需重启，见 [theme.py](bsp_tools/theme.py) 说明） |
 | 工具链路径配置 | 「设置」里指定 `platform-tools` 目录，不依赖 PATH；找不到 adb 时状态栏给可点击提示 |
+| 环境自检 | 「设置 → 环境自检」检查 adb / fastboot 路径、版本、adb server 与设备状态（device / unauthorized / offline），并给出处理建议 |
 | 单实例守卫 | 重复启动只激活已有窗口，不抢设备锁 |
 | 崩溃日志 | 未捕获异常写 `crash.log`，下次启动提示一次 |
 | 检查更新 | 比 git tag 版本号，可直接下载最新 exe 并自替换重启 |
@@ -117,7 +118,7 @@ cd bsp_tools
 ### 首次运行
 
 1. 启动后看状态栏：**绿色圆点 + 序列号** = 设备已连接；灰点 = 未连接。
-2. 若提示找不到 `adb`，点状态栏提示或进「设置」→ 指定 `platform-tools` 目录（也可用「自动检测」）。
+2. 若提示找不到 `adb`，点状态栏提示或进「设置」→ 指定 `platform-tools` 目录（也可用「自动检测」）；再点「环境自检」确认路径、版本、server 和设备状态。
 3. 工位插了多台板子时，用状态栏下拉框选定本次要操作的那台。
 4. 从源码跑和从 exe 跑用的是**两个不同目录**的数据文件，「关于」和「设置」里都会显示当前正用哪个。
 
@@ -234,7 +235,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
   失败则当前版本不动，避免半截 exe 换上去后新版本起不来。
 - 仓库若改为私有：在本机数据文件的 `config` 段加 `"update_token": "ghp_xxx"`。
 
-当前版本：**v3.2.39**
+当前版本：**v3.2.40**
 
 ---
 

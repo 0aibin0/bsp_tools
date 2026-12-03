@@ -186,6 +186,14 @@
 
 ---
 
+## 本次已执行（v3.2.40）
+
+| 项 | 处理 |
+| --- | --- |
+| 环境自检 | 设置里新增「环境自检」：后台执行 `adb version` / `start-server` / `devices -l` 与 `fastboot --version` / `devices`，区分 device / unauthorized / offline 并给出建议；支持重新检测、复制报告 |
+| 工具链 | `toolchain` 的路径解析增加可选目录参数，设置里未保存的目录也能直接试算；不随包分发 platform-tools |
+| 84 | selftest 371 → 375 项（自检结论、未授权建议、设置入口） |
+
 ## 本次已执行（v3.2.39）
 
 | 项 | 处理 |

@@ -20,6 +20,8 @@
 import app_data
 
 FAVORITES_NAME = app_data.DATA_NAME
+#: 命令面板「最近使用」最多保留几条
+MAX_RECENT = 10
 
 # 内置默认清单：常用工具 · 命令收藏页打开就是这些。
 # 重新挂载按侧边栏的叫法统一成 remount。
@@ -115,6 +117,29 @@ class CommandStore:
     def save(self):
         """把 commands 段写进数据文件；失败返回 False，调用方自己决定要不要提示。"""
         return self._data.set_section(app_data.SECTION_COMMANDS, self.items)
+
+    # ---------- 最近使用（Ctrl+K 面板顶部） ----------
+
+    def recent(self):
+        """最近执行过的命令（新的在前），最多 MAX_RECENT 条。"""
+        raw = self._data.get_section(app_data.SECTION_RECENT, [])
+        result = []
+        for item in raw if isinstance(raw, list) else []:
+            command = str(item).strip()
+            if command and command not in result:
+                result.append(command)
+        return result[:MAX_RECENT]
+
+    def record_recent(self, command):
+        """记住一条刚执行过的命令；重复的提到最前，超出上限丢最旧。"""
+        command = (command or "").strip()
+        if not command:
+            return self.recent()
+        items = [command] + [item for item in self.recent()
+                             if item != command]
+        items = items[:MAX_RECENT]
+        self._data.set_section(app_data.SECTION_RECENT, items)
+        return items
 
     # ---------- 查询 ----------
 

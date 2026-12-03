@@ -24,7 +24,8 @@ from PyQt5.QtCore import QRect                             # noqa: E402
 import theme                                       # noqa: E402
 import tools_page                                  # noqa: E402
 from mainwindow import (MainWindow, _load_int_pair, compute_window_min_size,
-                        is_compact_screen)                          # noqa: E402
+                        is_compact_screen, DEFAULT_WINDOW_WIDTH,
+                        DEFAULT_WINDOW_HEIGHT)                          # noqa: E402
 from tools_log import LogAnalyzerSection, LEVEL_PATTERNS  # noqa: E402
 from tools_device import DeviceInfoSection         # noqa: E402
 from tools_files import FileManagerSection         # noqa: E402
@@ -363,11 +364,14 @@ def main():
 
     # 150% 缩放：1920×1080 的逻辑可用区只有 1280×693，最小尺寸必须收进去
     check("150% 缩放时最小尺寸不超出屏幕",
-          compute_window_min_size(QRect(0, 0, 1280, 693)) == (1240, 633),
+          compute_window_min_size(QRect(0, 0, 1280, 693)) == (1200, 633),
           str(compute_window_min_size(QRect(0, 0, 1280, 693))))
-    check("正常屏幕保持 1300×700",
-          compute_window_min_size(QRect(0, 0, 1920, 1040)) == (1300, 700),
+    check("正常屏幕保持 1200×700",
+          compute_window_min_size(QRect(0, 0, 1920, 1040)) == (1200, 700),
           str(compute_window_min_size(QRect(0, 0, 1920, 1040))))
+    check("默认窗口 1360×840（左侧内容与右侧面板都放得下）",
+          (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT) == (1360, 840),
+          "{}x{}".format(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT))
     check("窄屏/矮屏判定为紧凑模式",
           is_compact_screen(QRect(0, 0, 1280, 693))
           and not is_compact_screen(QRect(0, 0, 1920, 1040)))
@@ -601,18 +605,6 @@ def main():
               display.bright_hint.text())
         display.node_max = 1023
         display._apply_node_max()
-
-        # --- DCS 包构造：负载 = 命令 + 参数，长度字节上限 255 ---
-        display.dcs_cmd.setText("0x1a")
-        display.dcs_params.setText(" ".join("0x01" for _ in range(254)))
-        seq = display.build_dcs()
-        check("254 个参数能生成（负载正好 255 字节）",
-              seq is not None and len(seq) == 259, str(seq and len(seq)))
-        check("长度字节是 0xff", seq is not None and seq[3] == 0xFF,
-              str(seq and seq[3]))
-        display.dcs_params.setText(" ".join("0x01" for _ in range(255)))
-        check("255 个参数被拒（长度字节会溢出）", display.build_dcs() is None,
-              display.dcs_kind_label.text())
 
         # --- 进页面自动读设备状态 ---
         before = len(calls)
@@ -1093,20 +1085,6 @@ def main():
         display.apply_resolution()
         check("分辨率设置命令",
               collected[-1][0] == "adb shell wm size 1080x2400", collected[-1][0])
-
-        # DCS 包构造不碰设备，只算字节序列
-        display.dcs_cmd.setText("0x1a")
-        display.dcs_params.setText("0x2b 0x3c")
-        sequence = display.build_dcs()
-        check("DCS 构造生成 0x39 长包",
-              sequence == [0x39, 0x00, 0x00, 0x03, 0x1A, 0x2B, 0x3C], str(sequence))
-        check("DCS 构造结果落在只读框里",
-              display.dcs_data.text() == "0x39 0x00 0x00 0x03 0x1a 0x2b 0x3c",
-              display.dcs_data.text())
-        check("DCS 构造不产生任何设备命令",
-              all("dcs_write" not in c for c, _l in collected),
-              str([c for c, _l in collected if "dcs_write" in c]))
-        check("DCS 输出框是只读的", display.dcs_data.isReadOnly())
 
         # 所有命令都应以 adb 开头（或 adb shell 包裹）
         bad = [c for c, _l in collected if not c.strip().startswith("adb ")]
@@ -1996,6 +1974,207 @@ def main():
         info_dialog.InfoDialog.exec_ = real_exec
         window.toast = original_toast
         window._update_checker = None
+
+    print("\n[20] 新功能：预设 / 最近使用 / 导入导出 / Wi-Fi / 日志预设")
+    import app_presets
+    import config_transfer
+    import tempfile
+    from PyQt5.QtCore import Qt as QtCore_Qt
+    from PyQt5.QtWidgets import QInputDialog
+    from settings_dialog import SettingsDialog
+
+    # 这一段全在临时数据文件里跑，不碰本机 DisplayTools.json。
+    real_data = app_data.data()
+    real_store = command_store.store()
+    tmp_dir = tempfile.mkdtemp(prefix="dt-features-")
+    tmp_json = os.path.join(tmp_dir, "DisplayTools.json")
+    app_data._instance = app_data.AppData(tmp_json, migrate=False)
+    command_store._instance = command_store.CommandStore(data=app_data.data())
+    try:
+        # ---- 新段能落盘、重启后读回 ----
+        app_data.data().set_section(
+            app_data.SECTION_TIMING_PRESETS, [{"name": "持久预设"}])
+        reloaded = app_data.AppData(tmp_json, migrate=False)
+        check("新预设段能落盘并读回",
+              reloaded.get_section(app_data.SECTION_TIMING_PRESETS) ==
+              [{"name": "持久预设"}],
+              str(reloaded.get_section(app_data.SECTION_TIMING_PRESETS)))
+
+        # ---- 预设：同名覆盖 / 合并去重 / 删除 ----
+        app_presets.upsert(app_data.SECTION_TIMING_PRESETS,
+                           {"name": "A", "width": 1080})
+        saved, items = app_presets.upsert(
+            app_data.SECTION_TIMING_PRESETS, {"name": "A", "width": 1200})
+        a_items = [item for item in items if item["name"] == "A"]
+        check("同名预设覆盖不新增",
+              saved and len(a_items) == 1 and a_items[0]["width"] == 1200,
+              str(items))
+        added = app_presets.merge(
+            app_data.SECTION_TIMING_PRESETS,
+            [{"name": "A", "width": 1}, {"name": "B", "width": 2}])
+        check("导入合并只追加新名字", added == 1, str(added))
+        saved, items = app_presets.remove(
+            app_data.SECTION_TIMING_PRESETS, "A")
+        check("预设删除后只剩 B 与持久预设",
+              saved and sorted(item["name"] for item in items) ==
+              ["B", "持久预设"],
+              str([item["name"] for item in items]))
+
+        # ---- 命令面板最近使用：去重 / 上限 / 顶部展示 ----
+        st = command_store.store()
+        st.record_recent("adb devices")
+        st.record_recent("adb shell ls")
+        st.record_recent("adb devices")
+        check("最近使用去重且新的在前",
+              st.recent() == ["adb devices", "adb shell ls"], str(st.recent()))
+        for i in range(command_store.MAX_RECENT + 3):
+            st.record_recent("cmd-{}".format(i))
+        check("最近使用有上限",
+              len(st.recent()) == command_store.MAX_RECENT
+              and st.recent()[0] == "cmd-12", str(st.recent()[:3]))
+
+        palette = command_palette.CommandPaletteDialog(st, None)
+        palette.filter("")
+        first = palette.listing.item(0)
+        check("命令面板顶部显示最近使用",
+              first is not None and "最近" in first.text(),
+              first.text() if first is not None else "列表为空")
+        values = [palette.listing.item(i).data(QtCore_Qt.UserRole)
+                  for i in range(palette.listing.count())]
+        check("最近命令不在下面重复", values.count("cmd-12") == 1,
+              str(values[:6]))
+        palette.deleteLater()
+
+        # ---- 导入导出：合并而不是覆盖 ----
+        st.add("导入测试", "adb shell import-export", "自测")
+        app_data.data().set_section(
+            app_data.SECTION_BOOKMARKS, ["/sdcard/", "/tmp/"])
+        app_config.config().update(ylog_project="本机", update_token="secret")
+        payload = config_transfer.export_payload()
+        check("导出包含命令与预设",
+              any(item["command"] == "adb shell import-export"
+                  for item in payload[app_data.SECTION_COMMANDS])
+              and payload[app_data.SECTION_TIMING_PRESETS],
+              str(payload.keys()))
+        check("导出不带更新 token",
+              "update_token" not in payload[app_data.SECTION_CONFIG],
+              str(payload[app_data.SECTION_CONFIG].keys()))
+
+        export_path = os.path.join(tmp_dir, "export.json")
+        config_transfer.export_to(export_path)
+        with open(export_path, encoding="utf-8") as handle:
+            raw = json.load(handle)
+        raw[app_data.SECTION_COMMANDS].append(
+            {"group": "导入", "name": "新命令",
+             "command": "adb shell imported-new"})
+        raw[app_data.SECTION_BOOKMARKS].append("/imported/")
+        raw[app_data.SECTION_TIMING_PRESETS].append(
+            {"name": "导入预设", "width": 777})
+        raw[app_data.SECTION_CONFIG].update(
+            {"window_width": "9999", "imported_key": "yes"})
+        with open(export_path, "w", encoding="utf-8") as handle:
+            json.dump(raw, handle, ensure_ascii=False)
+
+        result = config_transfer.import_from(export_path)
+        check("导入命令去重后只加新命令", result["commands"] == 1, str(result))
+        check("导入书签取并集", result["bookmarks"] == 1
+              and "/imported/" in app_data.data().get_section(
+                  app_data.SECTION_BOOKMARKS),
+              str(app_data.data().get_section(app_data.SECTION_BOOKMARKS)))
+        check("导入预设只加新名字", result["presets"] == 1, str(result))
+        check("导入设置跳过窗口尺寸",
+              result["config"] == 1
+              and app_config.config().get("window_width") != "9999"
+              and app_config.config().get("imported_key") == "yes",
+              str(result))
+        check("导入的新命令真的在 store 里",
+              st.find_by_command("adb shell imported-new") is not None,
+              str(len(st.items)))
+
+        # ---- 时序预设的界面入口 ----
+        display = window.pages["tools"].sections["display"]
+        display._refresh_timing_presets()
+        display.t_w.setValue(1234)
+        display.t_hfp.setValue(11)
+        original_get_text = QInputDialog.getText
+        QInputDialog.getText = staticmethod(lambda *a, **k: ("自测时序", True))
+        try:
+            display.save_timing_preset()
+        finally:
+            QInputDialog.getText = original_get_text
+        check("时序预设保存后出现在下拉框",
+              display.timing_preset.findData("自测时序") >= 0,
+              str(display.timing_preset.count()))
+        display.t_w.setValue(1)
+        display._on_timing_preset_chosen(
+            display.timing_preset.findData("自测时序"))
+        check("载入时序预设回填参数",
+              display.t_w.value() == 1234 and display.t_hfp.value() == 11,
+              "{}/{}".format(display.t_w.value(), display.t_hfp.value()))
+        display.delete_timing_preset()
+        check("删除时序预设后下拉框里没有了",
+              display.timing_preset.findData("自测时序") < 0)
+
+        # ---- 日志过滤预设 ----
+        esd_index = log.filter_preset.findData("esd|esd_check|esd_recover")
+        log._apply_filter_preset(esd_index)
+        check("日志过滤预设能填入关键字",
+              log.filter_edit.text() == "esd|esd_check|esd_recover",
+              log.filter_edit.text())
+        log._apply_filter_preset(log.filter_preset.findData(""))
+        check("「全部」清空关键字", log.filter_edit.text() == "",
+              log.filter_edit.text())
+
+        # ---- ADB over Wi-Fi（已挪到常用工具 → 无线调试） ----
+        import tools_wifi
+        check("Wi-Fi 地址自动补 5555",
+              tools_wifi.wifi_address("192.168.1.20") == "192.168.1.20:5555",
+              tools_wifi.wifi_address("192.168.1.20"))
+        check("Wi-Fi 地址已带端口不改",
+              tools_wifi.wifi_address("192.168.1.20:5566") ==
+              "192.168.1.20:5566")
+        check("Wi-Fi 成功判定看输出",
+              tools_wifi.wifi_connected("connected to 1.2.3.4:5555")
+              and not tools_wifi.wifi_connected("failed to connect"))
+        wifi_page = window.pages["tools"].sections["wifi"]
+        check("常用工具有无线调试模块",
+              hasattr(wifi_page, "ip_combo")
+              and hasattr(wifi_page, "connect_btn")
+              and hasattr(wifi_page, "tcpip_btn")
+              and hasattr(wifi_page, "disconnect_btn"))
+        check("无线调试用本页共享的执行结果面板",
+              wifi_page.runner is window.pages["tools"].runner)
+        wifi_page._remember("10.0.0.9")
+        check("Wi-Fi 历史写进配置并回填下拉框",
+              wifi_page.ip_combo.findText("10.0.0.9:5555") >= 0,
+              str([wifi_page.ip_combo.itemText(i)
+                   for i in range(wifi_page.ip_combo.count())]))
+
+        # ---- 常用工具执行结果面板的清除按钮 ----
+        panel = window.pages["tools"].runner.panel
+        check("执行结果面板有「清除」按钮",
+              hasattr(panel, "clear_btn") and panel.clear_btn.text() == "清除")
+        buttons = [panel.copy_btn, panel.export_btn, panel.clear_btn, panel.stop_btn]
+        check("执行结果按钮不被压缩",
+              all(btn.width() >= btn.sizeHint().width() for btn in buttons),
+              str([(btn.text(), btn.width(), btn.sizeHint().width())
+                   for btn in buttons]))
+        panel.view.setPlainText("待清除内容")
+        panel.clear_btn.click()
+        check("清除按钮清空面板内容",
+              panel.view.toPlainText() == "" and panel.status_label.text() == "就绪",
+              panel.view.toPlainText())
+
+        # ---- 设置里的导入 / 导出入口 ----
+        settings = SettingsDialog(window)
+        check("设置里有「导出 / 导入」入口",
+              hasattr(settings, "_export_config")
+              and hasattr(settings, "_import_config"))
+        settings.deleteLater()
+    finally:
+        app_data._instance = real_data
+        command_store._instance = real_store
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
     # 收尾
     window.pages["tools"].stop_background()

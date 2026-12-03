@@ -1,11 +1,11 @@
-"""面板宽度约定检查：右侧那两个面板的文本框必须都是 240px。
+"""面板宽度约定检查：右侧两个面板的文本框宽度必须固定。
 
 为什么要有这个脚本：界面上"面板"和"里面的文本框"是两层，量错一层就会
 各说各话——用户量的是文本框，如果按面板容器算就会差 30~46px。这个约定
 踩过两次坑（执行结果 210 vs 240；Shell Log 在宽窗口涨到 354），所以固化成检查。
 
 约定（分隔条分配值 → 文本框实测值）：
-    常用工具 · 执行结果面板：270 → 240（卡片左右各 15px 内边距）
+    常用工具 · 执行结果面板：280 → 250（卡片左右各 15px 内边距）
     Shell Tools · Log 面板：  286 → 240（分组框左右各 23px 内边距）
 两者都**固定**，不随窗口变宽而变宽；想加宽由用户拖分隔条。
 
@@ -26,10 +26,11 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 import theme  # noqa: E402
 from mainwindow import MainWindow  # noqa: E402
 
-# 用户量的是文本框：两个面板都必须是 240
-TEXTBOX_TARGET = 240
+# 用户量的是文本框：Shell Log 240；执行结果加宽到 250（四个按钮不挤）
+SHELL_TEXTBOX_TARGET = 240
+TOOLS_TEXTBOX_TARGET = 250
 # 覆盖"窗口比默认小 / 默认 / 最大化 / 超宽屏"四种情况
-SIZES = ["1280x800", "1300x700", "1360x840", "1440x900", "1920x1080", "2560x1440"]
+SIZES = ["1280x800", "1300x700", "1300x840", "1360x840", "1440x900", "1920x1080", "2560x1440"]
 
 FAILED = []
 
@@ -44,7 +45,7 @@ app = QApplication([])
 app.setFont(theme.app_font())
 app.setStyleSheet(theme.build_stylesheet())
 
-print("[1] Shell Tools · Log 面板文本框 = {}px".format(TEXTBOX_TARGET))
+print("[1] Shell Tools · Log 面板文本框 = {}px".format(SHELL_TEXTBOX_TARGET))
 for size in SIZES:
     width, height = (int(v) for v in size.split("x"))
     window = MainWindow()
@@ -55,12 +56,12 @@ for size in SIZES:
         app.processEvents()
     page = window.pages["shell"]
     got = page.textBrowser.width()
-    check("{} 文本框 {}px".format(size, got), got == TEXTBOX_TARGET,
+    check("{} 文本框 {}px".format(size, got), got == SHELL_TEXTBOX_TARGET,
           "分配 {} / 分组框 {}".format(page.split.sizes()[1],
                                        page.groupBox_2.width()))
     window.close()
 
-print("\n[2] 常用工具 · 执行结果面板文本框 = {}px".format(TEXTBOX_TARGET))
+print("\n[2] 常用工具 · 执行结果面板文本框 = {}px".format(TOOLS_TEXTBOX_TARGET))
 for size in SIZES:
     width, height = (int(v) for v in size.split("x"))
     window = MainWindow()
@@ -79,7 +80,7 @@ for size in SIZES:
         app.processEvents()
     panel = tools.runner.panel
     got = panel.view.width() if panel is not None and not panel.isHidden() else -1
-    check("{} 文本框 {}px".format(size, got), got == TEXTBOX_TARGET,
+    check("{} 文本框 {}px".format(size, got), got == TOOLS_TEXTBOX_TARGET,
           "分配 {}".format(tools.splitter.sizes()[-1]))
     window.close()
 
@@ -103,7 +104,7 @@ for size in ("1360x840", "1920x1080"):
     page = window.pages["shell"]
     got = page.textBrowser.width()
     check("{} 启动即在 Shell 时文本框 {}px".format(size, got),
-          got == TEXTBOX_TARGET,
+          got == SHELL_TEXTBOX_TARGET,
           "sizes={} _split_sized={}".format(page.split.sizes(),
                                             getattr(page, "_split_sized", False)))
     window.close()
@@ -112,4 +113,5 @@ print("\n" + "=" * 46)
 if FAILED:
     print("失败 {} 项：{}".format(len(FAILED), "、".join(FAILED)))
     sys.exit(1)
-print("面板宽度约定全部符合（文本框 {}px）".format(TEXTBOX_TARGET))
+print("面板宽度约定全部符合（Shell {}px / 执行结果 {}px）".format(
+    SHELL_TEXTBOX_TARGET, TOOLS_TEXTBOX_TARGET))

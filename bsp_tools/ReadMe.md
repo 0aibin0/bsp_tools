@@ -12,12 +12,12 @@ python mainwindow.py
 
 | 页面 | 说明 |
 | --- | --- |
-| 常用工具 | 9 个模块，见下表 |
+| 常用工具 | 10 个模块，见下表 |
 | Shell Tools | fastboot 烧录、func 功能键 + **自定义命令框（整宽，长命令一眼看全）**、Debug 的 density/printk、GPIO、Download Mode、ylog、APK、投屏（adb 类命令都在侧边栏「快捷操作」和 Ctrl+K 命令面板里，页面不再重复摆一份） |
 | Initcode Builder | 6 种输入格式（WriteAddr / Write(Command) / Rxx / GEN_WR / **mipi.write** / **REGS.WRITE**）↔ initcode 字节序列（正反向） |
 | Initcode 格式转换 | 一页多个方向（顶部单选切换）：LK → Kernel / Kernel → LK / LK → BAT / UNISOC → QCOM |
 
-### 常用工具的 9 个模块
+### 常用工具的 10 个模块
 
 左侧子导航切换，所有命令输出显示在**本页右侧的「执行结果」面板**（点按钮不会跳页，
 面板与内容之间是可拖拽分隔条，可以拖动或收起）。
@@ -26,10 +26,11 @@ python mainwindow.py
 | --- | --- |
 | 日志分析 | logcat/dmesg 流式抓取（含 dmesg -w 实时）、关键字与正则过滤、只看错误、**关键字高亮**、导出 |
 | 设备信息 | 型号/系统/屏幕/温度/电量看板，导出 Markdown 报告 |
-| 显示调试 | 背光（「设置」走框架 settings，「写节点」直写 sysfs；节点按 panel0-backlight → sprd_backlight 顺序试）、分辨率、刷新率、**DCS 包构造**（命令+参数→字节序列）、**时序/带宽计算**（需求 pclk、T820 DPI 整数分频、实际帧率、每 lane 需求速率含 0.9 效率、D-PHY 上限判定） |
+| 显示调试 | 背光（「设置」走框架 settings，「写节点」直写 sysfs；节点按 panel0-backlight → sprd_backlight 顺序试）、分辨率、刷新率、**时序/带宽计算**（需求 pclk、T820 DPI 整数分频、实际帧率、每 lane 需求速率含 0.9 效率、D-PHY 上限判定） |
 | 现场包 | 一键抓 18 项现场证据（属性/dmesg/logcat/dumpsys/中断/显示节点…）打包 zip，可对每台在线设备各抓一份 |
 | 触摸调试 | 点击/滑动/按键注入、触摸可视化开关（划线界面/指针位置）、getevent 抓取 |
 | 系统调试 | 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启 |
+| 无线调试 | ADB over Wi-Fi：`tcpip 5555` / `connect` / `disconnect`，IP 历史 |
 | 性能监控 | CPU/内存/温度/帧率采样、趋势曲线、采样记录 |
 | 文件管理 | 设备目录浏览、上传下载删除、路径书签 |
 | 命令收藏 | 常用命令增删改查、分组搜索、双击执行 |
@@ -37,8 +38,8 @@ python mainwindow.py
 > 按 func-list.md 的标记，**异常守护**与**电池调试**两个模块已下线：
 > 代码文件保留在 `bsp_tools/tools_guard.py`、`bsp_tools/tools_battery.py`，
 > 要恢复只需把对应行加回 `tools_page.SECTIONS` 与 `_inject_runner()` 名单。
-> 显示调试里的 DCS 读写节点、ESD 重置、Panel 参数查询卡片，以及触摸调试里的
-> 输入设备枚举按钮也一并移除（都是纯查询或按 ESD 需求砍掉的）。
+> 显示调试里的 DCS 读写节点、**DCS 包构造**、ESD 重置、Panel 参数查询卡片，
+> 以及触摸调试里的输入设备枚举按钮也一并移除（都是纯查询或按 ESD 需求砍掉的）。
 
 **「侧边栏有 = 页面上就是重复入口」**：这是本项目一贯的取舍原则。侧边栏
 「快捷操作」是常驻入口，凡是在那儿有的命令，页面上都不再重复放一份按钮——
@@ -137,11 +138,11 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
 ```bash
 .venv\Scripts\python.exe devtools\inspect_ui.py        # 查控件真实尺寸（定位挤/裁/撑不开）
 .venv\Scripts\python.exe devtools\check_layout.py      # 布局健康检查：多种窗口尺寸下检测重叠/压缩/越界
-.venv\Scripts\python.exe devtools\check_panel_width.py # 右侧两个面板的文本框必须都是 240px（固定，不随窗口变）
+.venv\Scripts\python.exe devtools\check_panel_width.py # Shell 240 / 执行结果 250（固定，不随窗口变）
 .venv\Scripts\python.exe devtools\check_wraplabel.py   # 自动换行标签高度是否够（inspect_ui 的盲区）
-.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 364 项（不需要连接设备）
+.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 388 项（不需要连接设备）
 .venv\Scripts\python.exe devtools\check_theme.py       # 浅色/深色令牌完整性与残留检查
-.venv\Scripts\python.exe devtools\check_timing.py      # 时序/带宽公式 + 文本解析 + DCS 包构造
+.venv\Scripts\python.exe devtools\check_timing.py      # 时序/带宽公式 + 文本解析
 .venv\Scripts\python.exe devtools\check_multidevice.py # 多设备 -s 注入（保证不会出现两个 -s）
 .venv\Scripts\python.exe devtools\check_initcode.py    # initcode 正反向一致性
 .venv\Scripts\python.exe devtools\check_sitepack.py --live  # 现场包真机抓一份（需连设备）
@@ -169,45 +170,47 @@ python devtools\inspect_ui.py --size 1150x760  # 指定窗口尺寸再看
 **改动布局后务必先跑 `check_layout.py`**：Qt 在空间不足时不会报错，而是把控件
 压到互相重叠（表现为文字糊成一团），或让分组框超出滚动区被裁掉。
 
-窗口尺寸：默认 **1360x840**；最小尺寸按屏幕逻辑可用区自动收
-（正常屏幕 1300x700，1920×1080@150% 这类窄逻辑屏会收到约 1240x633，
-保证窗口不超出屏幕）。逻辑宽度 <1360 或高度 <800 时自动启用紧凑模式：
-侧边栏 208→184、常用工具模块导航 150→132；侧边栏内容放进滚动区，
-快捷操作多到放不下时出竖向滚动条，不再压扁底部按钮。
+窗口尺寸：默认 **1360x840**（老版本存过的大尺寸只忽略一次，之后照常记住）；
+最小尺寸按屏幕逻辑可用区自动收（正常屏幕 1200x700，1920×1080@150%
+这类窄逻辑屏会收到约 1200x633，保证窗口不超出屏幕）。逻辑宽度 <1360 或
+高度 <800 时自动启用紧凑模式：侧边栏 208→184、常用工具模块导航
+150→132；侧边栏内容放进滚动区，快捷操作多到放不下时出竖向滚动条，
+不再压扁底部按钮。
 
-**右侧「执行结果」面板：分隔条分配 270px，其中文本框实测 240px**（卡片左右各有
-15px 内边距，量文本框宽度就是 240）。面板按模块自动显示：日志分析 / 文件管理 /
-命令收藏 本身就有日志区或列表区，选中它们时面板收起、内容区用满宽度；
-其余模块才显示面板。手动拖过分隔条后不再自动收起。
+**右侧「执行结果」面板：分隔条分配 280px，其中文本框实测 250px**（卡片左右各有
+15px 内边距，量文本框宽度就是 250）。面板底部有复制 / 导出 / **清除**；
+按模块自动显示：日志分析 / 文件管理 / 命令收藏 本身就有日志区或列表区，
+选中它们时面板收起、内容区用满宽度；其余模块才显示面板。手动拖过分隔条后
+不再自动收起。
 
 实测（1360x840）：
 
 | 模块 | 分隔条分配 | 文本框实测 | 内容区 |
 | --- | --- | --- | --- |
 | 日志分析 | 收起 | — | **958px**（日志框约 910px） |
-| 设备信息…性能监控 | 270px | **240px** | 688px |
+| 设备信息…性能监控 | 280px | **250px** | 680px |
 | 文件管理 / 命令收藏 | 收起 | 958px |
 
-> 「面板宽度」要看量的是哪一层：`runner` 容器 = 分隔条分配值（270），
-> 里面 `Card` 同宽，再里面文本框 = 减去左右各 15px 内边距（240）。
-> 调宽度改 `tools_page._apply_split_sizes()` 里的 `output_width = 270`。
+> 「面板宽度」要看量的是哪一层：`runner` 容器 = 分隔条分配值（280），
+> 里面 `Card` 同宽，再里面文本框 = 减去左右各 15px 内边距（250）。
+> 调宽度改 `tools_page._apply_split_sizes()` 里的 `output_width = 280`。
 
-之所以默认窗口是 1360：270（面板）+ 610（最宽模块）+ 导航 150 + 侧边栏 208 + 边距
-≈ 1315，取 1360 留余量。窗口小于 1300 时面板退让，内容区优先；
+之所以默认窗口是 1360：280（面板）+ 610（最宽模块）+ 导航 150 + 侧边栏 208
++ 边距 ≈ 1260，取 1360 留余量。窗口小于 1200 时面板退让，内容区优先；
 再窄（如 150% 缩放）则由紧凑模式收窄侧边栏/模块导航，页面自身滚动兜底。
 
 **两个右侧面板的宽度都是固定的，不随窗口变宽而变宽**（想加宽由用户拖分隔条）：
 
 | 面板 | 分隔条分配 | 文本框实测 | 怎么换算出来的 |
 | --- | --- | --- | --- |
-| 常用工具 · 执行结果 | 270px | **240px** | 卡片左右各 15px 内边距 |
+| 常用工具 · 执行结果 | 280px | **250px** | 卡片左右各 15px 内边距 |
 | Shell Tools · Log | 286px | **240px** | 分组框左右各 23px 内边距 |
 
 **约定：用户量的是文本框，不是外框**——这两个数差 30~46px，踩过两次坑
 （执行结果被设成 240 时量到 210；Shell Log 原本按 25% 算，窗口最大化后
 文本框涨到 354）。所以固化成了 `devtools/check_panel_width.py`，
-它会在这 6 种窗口尺寸下断言两个文本框都是 240：
-`1280x800 / 1300x700 / 1360x840 / 1440x900 / 1920x1080 / 2560x1440`。
+它会在这 7 种窗口尺寸下断言 Shell Log 240 / 执行结果 250：
+`1280x800 / 1300x700 / 1300x840 / 1360x840 / 1440x900 / 1920x1080 / 2560x1440`。
 
 窗口窄到左列放不下 760px 时，Shell Log 会先从自己身上扣（下限 240px 分配）。
 要改「哪些模块不显示面板」调整 `tools_page.SECTIONS_WITHOUT_OUTPUT`；

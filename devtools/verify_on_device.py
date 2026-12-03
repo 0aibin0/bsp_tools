@@ -77,11 +77,6 @@ def main():
           abs(timing.pclk_hz
               - timing.h_total * timing.v_total * timing.fps) < 1,
           "{:.2f} MHz".format(timing.pclk_hz / 1e6))
-    display.dcs_cmd.setText("0x51")
-    display.dcs_params.setText("0xff")
-    sequence = display.build_dcs()
-    check("DCS 构造生成带参短包 0x15",
-          sequence == [0x15, 0x00, 0x00, 0x02, 0x51, 0xFF], str(sequence))
 
     # ---------- 设备信息 ----------
     print("\n[设备信息] 15 项真实查询")

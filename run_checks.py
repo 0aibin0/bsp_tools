@@ -36,7 +36,7 @@ if not os.path.isfile(PYTHON):
 CHECKS = [
     ("逻辑自测", ["devtools/selftest.py"], False),
     ("主题令牌（浅色/深色）", ["devtools/check_theme.py"], False),
-    ("时序计算与 DCS 构造", ["devtools/check_timing.py"], False),
+    ("时序计算与解析", ["devtools/check_timing.py"], False),
     ("多设备 -s 注入", ["devtools/check_multidevice.py"], False),
     ("Initcode 反向解析", ["devtools/check_initcode.py"], False),
     ("布局健康检查", ["devtools/check_layout.py"], False),

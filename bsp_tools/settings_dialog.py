@@ -9,14 +9,16 @@ exe / 源码同目录的一个 `DisplayTools.json` 里，从这里能直接打�
 """
 
 import os
+from datetime import datetime
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QLabel, QLineEdit, QPushButton, QFileDialog,
-                             QDialogButtonBox, QFrame, QComboBox)
+                             QDialogButtonBox, QFrame, QComboBox, QMessageBox)
 
 import app_config
 import app_data
+import config_transfer
 import theme
 import toolchain
 import ui_widgets as W
@@ -137,6 +139,20 @@ class SettingsDialog(QDialog):
         copy_btn = W.soft_button("复制路径", "copy", self)
         copy_btn.clicked.connect(self._copy_data_path)
         data_row.addWidget(copy_btn)
+
+        export_btn = W.soft_button("导出…", "download", self)
+        export_btn.setToolTip(
+            "导出命令收藏、路径书签、时序预设和大部分设置；\n"
+            "窗口位置、工具链路径等本机相关项不导出")
+        export_btn.clicked.connect(self._export_config)
+        data_row.addWidget(export_btn)
+
+        import_btn = W.soft_button("导入…", "upload", self)
+        import_btn.setToolTip(
+            "合并导入别人导出的文件：命令按文本去重、书签取并集、\n"
+            "预设按名字去重，不会覆盖本机已有条目")
+        import_btn.clicked.connect(self._import_config)
+        data_row.addWidget(import_btn)
         data_row.addStretch()
         layout.addLayout(data_row)
         self._refresh_data_label()
@@ -162,7 +178,8 @@ class SettingsDialog(QDialog):
         parts = []
         for name, label in ((app_data.SECTION_CONFIG, "设置"),
                             (app_data.SECTION_COMMANDS, "命令收藏"),
-                            (app_data.SECTION_BOOKMARKS, "路径书签")):
+                            (app_data.SECTION_BOOKMARKS, "路径书签"),
+                            (app_data.SECTION_TIMING_PRESETS, "时序预设")):
             section = app_data.data().get_section(name)
             if isinstance(section, dict):
                 parts.append("{} {} 项".format(label, len(section)))
@@ -180,6 +197,63 @@ class SettingsDialog(QDialog):
     def _copy_data_path(self):
         from PyQt5.QtWidgets import QApplication
         QApplication.clipboard().setText(app_config.config_path())
+
+    # ---------- 导入 / 导出 ----------
+
+    def _export_config(self):
+        default = os.path.join(
+            os.path.expanduser("~"),
+            "DisplayTools_config_{:%Y%m%d}.json".format(datetime.now()))
+        path, _ = QFileDialog.getSaveFileName(
+            self, "导出配置 / 命令集", default, "JSON 文件 (*.json)")
+        if not path:
+            return False
+        try:
+            config_transfer.export_to(path)
+        except Exception as exc:                            # noqa: BLE001
+            QMessageBox.warning(self, "导出失败", str(exc))
+            return False
+        QMessageBox.information(
+            self, "已导出",
+            "命令收藏、路径书签、预设与设置已导出到：\n{}".format(path))
+        return True
+
+    def _import_config(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "导入配置 / 命令集", os.path.expanduser("~"),
+            "JSON 文件 (*.json)")
+        if not path:
+            return False
+        answer = QMessageBox.question(
+            self, "确认导入",
+            "将把文件里的命令、书签、预设合并进本机，不会覆盖已有条目。\n"
+            "设置只补本机没有的键。继续？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return False
+        try:
+            result = config_transfer.import_from(path)
+        except Exception as exc:                            # noqa: BLE001
+            QMessageBox.warning(self, "导入失败", str(exc))
+            return False
+
+        self._sync_widgets_from_config()
+        self._refresh_data_label()
+        QMessageBox.information(
+            self, "已导入",
+            "新增命令 {} 条、书签 {} 条、预设 {} 条、设置 {} 项。\n"
+            "部分设置（如 Shell Tools 的路径）重启后生效。".format(
+                result["commands"], result["bookmarks"],
+                result["presets"], result["config"]))
+        return True
+
+    def _sync_widgets_from_config(self):
+        """导入后把对话框里能立即反映的控件同步一下。"""
+        current = self._config.get("theme", "system")
+        keys = [key for key, _label in THEME_CHOICES]
+        if current in keys:
+            self.theme_combo.setCurrentIndex(keys.index(current))
+        self.dir_edit.setText(self._config.get("toolchain_dir", ""))
 
     # ---------- 交互 ----------
 

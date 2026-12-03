@@ -2,7 +2,7 @@
 
 > BSP / LCM 屏体调试工具集 —— PyQt5 单窗口桌面应用，把屏体调试要用的命令、计算和取证固化成一键操作。
 
-[![version](https://img.shields.io/badge/version-v3.2.37-2f6bff)](#版本与发版)
+[![version](https://img.shields.io/badge/version-v3.2.38-2f6bff)](#版本与发版)
 [![python](https://img.shields.io/badge/python-3.11-3776ab)](https://www.python.org/)
 [![pyqt5](https://img.shields.io/badge/PyQt5-5.15.10-41cd52)](https://pypi.org/project/PyQt5/)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](#环境要求)
@@ -30,31 +30,31 @@
 
 | 分组 | 页面 | 说明 |
 | --- | --- | --- |
-| 常用 | **常用工具** | 9 个模块，LCM 调试主力页面（见下） |
+| 常用 | **常用工具** | 10 个模块，LCM 调试主力页面（见下） |
 | 调试工具 | **Shell Tools** | adb / fastboot 设备控制：烧录、Download Mode、func 键、ylog、APK、投屏 |
 | 转换工具 | **Initcode Builder** | 6 种输入格式（WriteAddr / Write(Command) / Rxx / GEN_WR / `mipi.write` / `REGS.WRITE`）↔ initcode 字节序列（正反向），可输出 **QCOM 数组**并逐包校验 |
 | 转换工具 | **Initcode 格式转换** | 顶部单选切换：LK → Kernel / Kernel → LK / LK → BAT / UNISOC → QCOM |
 
 侧边栏底部常驻 **9 项快捷操作**：列出设备 / 抓现场包 / 获取 root / remount / 挂载 debugfs / 启动参数 / 截图并保存 / 电源键 / 重启设备。
 
-### 常用工具 · 9 个模块
+### 常用工具 · 10 个模块
 
-左侧子导航切换，命令输出统一落在**本页右侧的「执行结果」面板**（不跳页，分隔条可拖拽或收起）。
+左侧子导航切换，命令输出统一落在**本页右侧的「执行结果」面板**（不跳页，分隔条可拖拽或收起，面板底部可复制 / 导出 / 清除）。
 
 | 模块 | 能力 |
 | --- | --- |
 | **日志分析** | logcat / dmesg 流式抓取（含 `dmesg -w` 实时）、关键字与正则过滤、只看错误、命中高亮、导出 |
 | **设备信息** | 型号 / 系统 / 屏幕 / 温度 / 电量看板，一键导出 Markdown 报告 |
-| **显示调试** | 背光（settings 或直写 sysfs，节点量程按 `max_brightness` 自动对齐）、分辨率、刷新率、**DCS 包构造**、**时序 / 带宽计算**、**屏幕 DPI（正算 / 反算）**、**亮度表生成与校验** |
+| **显示调试** | 背光（settings 或直写 sysfs，节点量程按 `max_brightness` 自动对齐）、分辨率、刷新率、**时序 / 带宽计算**、**屏幕 DPI（正算 / 反算）**、**亮度表生成与校验** |
 | **现场包** | 一键抓 18 项现场证据打包 zip，可对每台在线设备各抓一份 |
 | **触摸调试** | 点击 / 滑动 / 按键注入、触摸可视化开关、`getevent` 抓取 |
 | **系统调试** | 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启 |
+| **无线调试** | ADB over Wi-Fi：`tcpip 5555` / `connect` / `disconnect`，IP 历史 |
 | **性能监控** | CPU / 内存 / 温度 / 帧率采样、趋势曲线、采样记录 |
 | **文件管理** | 设备目录浏览、上传下载删除、路径书签 |
 | **命令收藏** | 常用命令增删改查、分组搜索、双击执行（与 `Ctrl+K` 共用一份数据） |
 
 > **显示调试里的几个核心能力**
-> - **DCS 包构造**：给命令 + 参数，自动判定短包 `0x05` / 带参短包 `0x15` / 长包 `0x39` 并生成字节序列
 > - **时序 / 带宽计算**：从前后沿算 h_total / v_total / 需求 pclk、T820 DPI 整数分频后的**实际帧率**、
 >   每 lane 需求速率（含 0.9 效率）、消隐占比，并对照 D-PHY 各版本单 lane 上限判定是否可行。
 >   参数支持从剪贴板粘 spec/dmesg 片段自动解析，或跑 `dumpsys display` 从设备读。
@@ -156,11 +156,11 @@ bsp_tools/                      # 仓库根目录
 │  ├─ app_runtime.py            #   单实例守卫、崩溃日志
 │  ├─ update_check.py           #   检查更新 + 下载自替换重启
 │  ├─ tools_page.py             #   常用工具页（三栏：模块导航 + 内容 + 执行结果）
-│  ├─ tools_*.py                #   常用工具 9 个模块（log/device/display/sitepack/touch/system/perf/files/favorites）
+│  ├─ tools_*.py                #   常用工具 10 个模块（log/device/display/sitepack/touch/system/wifi/perf/files/favorites）
 │  ├─ shell_tools.py            #   Shell Tools 页
 │  ├─ initcode_builder.py       #   Initcode 正反向转换
 │  ├─ lk_to_kernel.py / kernel_to_lk.py / lk_to_bat.py   # LK 系列转换
-│  ├─ timing.py                 #   时序 / 带宽计算与 DCS 包构造（纯函数）
+│  ├─ timing.py                 #   时序 / 带宽计算（纯函数）
 │  ├─ brightness_map.py         #   亮度表解析 / 校验 / XML 生成（纯函数）
 │  ├─ brightness_map_dialog.py  #   亮度表对话框
 │  ├─ ui_*.py / ui_*.ui         #   Qt Designer 生成的界面代码与源文件
@@ -193,7 +193,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
 ```bash
 .venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测（不连设备）
 .venv\Scripts\python.exe devtools\check_layout.py      # 多种窗口尺寸下检测重叠/压缩/越界
-.venv\Scripts\python.exe devtools\check_timing.py      # 时序/带宽公式 + 文本解析 + DCS 包构造
+.venv\Scripts\python.exe devtools\check_timing.py      # 时序/带宽公式 + 文本解析
 .venv\Scripts\python.exe devtools\inspect_ui.py --flag --size 1360x840   # 查被压缩/该撑开没撑开的控件
 .venv\Scripts\python.exe devtools\capture_ui.py        # 各页截图 → devtools/shots/
 ```
@@ -238,7 +238,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
   失败则当前版本不动，避免半截 exe 换上去后新版本起不来。
 - 仓库若改为私有：在本机数据文件的 `config` 段加 `"update_token": "ghp_xxx"`。
 
-当前版本：**v3.2.37**
+当前版本：**v3.2.38**
 
 ---
 

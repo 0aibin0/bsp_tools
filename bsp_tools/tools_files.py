@@ -18,15 +18,7 @@ import toolchain
 import ui_widgets as W
 
 
-BOOKMARK_DEFAULTS = [
-    "/sdcard/",
-    "/sdcard/DCIM/",
-    "/sdcard/Pictures/",
-    "/sdcard/Download/",
-    "/data/local/tmp/",
-    "/data/ylog/",
-    "/d/",
-]
+BOOKMARK_DEFAULTS = app_data.DEFAULT_BOOKMARKS
 
 
 def bookmarks_path():

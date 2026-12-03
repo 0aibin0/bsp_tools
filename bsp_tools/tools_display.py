@@ -1,21 +1,27 @@
 """常用工具 · 显示调试（LCM）
 
-面向屏体调试的常用操作：背光、分辨率、刷新率、DCS 包构造，外加时序/带宽
+面向屏体调试的常用操作：背光、分辨率、刷新率，外加时序/带宽
 计算——给一组前后沿就能算出 pixel clock 和每 lane 速率，判断这条 DSI 链路
 跑不跑得动。命令在本模块内执行并把输出显示在右侧结果面板，不会把用户弹到
 Shell Tools 页。
 
 DCS 直接读写节点和 ESD 重置按钮已按 func-list 移除（屏体写入走 Shell Tools
-的自定义命令），这里只负责把字节序列算准。
+的自定义命令），DCS 包构造整块也已按用户要求删除，这里只负责背光 / 分辨率 /
+刷新率 / 时序带宽与屏幕 DPI。
 """
 
 import math
+import os
+from datetime import datetime
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QComboBox, QLineEdit, QSlider, QLabel, QCheckBox,
-                             QSpinBox, QDoubleSpinBox, QSizePolicy)
+                             QSpinBox, QDoubleSpinBox, QSizePolicy, QInputDialog,
+                             QFileDialog)
 
+import app_data
+import app_presets
 import theme
 import timing as timing_mod
 import ui_widgets as W
@@ -44,6 +50,13 @@ FRAMEWORK_MAX = 255
 #: 时序结果区每行放几项。9 项 ÷ 5 列 = 2 行（第 2 行 4 项）；
 #: 改 timing.Timing.rows() 的条目数时只需调整这里。
 TIMING_COLUMNS = 5
+
+#: 时序预设导出/导入的字段顺序（名字单独处理）。
+TIMING_PRESET_FIELDS = (
+    "width", "height", "fps",
+    "hfp", "hbp", "hsw", "vfp", "vbp", "vsw",
+    "bpp", "lanes", "dpi_source", "dpi_divisor",
+)
 
 
 def _cat_first(name):
@@ -169,13 +182,9 @@ class DisplayDebugSection(QWidget):
         top.addWidget(self._build_mode_card(), 1)
         layout.addLayout(top)
 
-        # DCS 构造 与 Panel 信息 并排：两张都是"窄工具卡"，叠着放会把模块顶到
-        # 813px（视口只有 741），并排后总高降到 ~690。按最小宽度 4:3 分列
-        mid = QHBoxLayout()
-        mid.setSpacing(10)
-        mid.addWidget(self._build_dcs_card(), 4)
-        mid.addWidget(self._build_panel_info_card(), 3)
-        layout.addLayout(mid)
+        # DCS 包构造整块已按用户要求移除；Panel 信息改成整宽横排，
+        # 省下来的高度留给下方时序卡，避免结果网格被压扁。
+        layout.addWidget(self._build_panel_info_card())
 
         layout.addWidget(self._build_timing_card())
         layout.addStretch()
@@ -365,67 +374,15 @@ class DisplayDebugSection(QWidget):
     def _build_panel_info_card(self):
         """Panel / 显示子系统查询：这些命令以前散在 Shell Tools 的 adb 卡里。"""
         card = W.Card("Panel / 显示信息")
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(6)
-        # 三条竖着排（一行一条）：卡片只占半宽，横排/两列都会把按钮压得放不下字；
-        # 竖排后每条独占整行，窗口再窄也放得下完整命令名。
-        for index, (label, command) in enumerate(PANEL_QUERIES):
+        row = card.add_row()
+        row.setSpacing(8)
+        # 整宽横排：三条命令各占一列，窗口再窄也放得下完整命令名
+        for label, command in PANEL_QUERIES:
             btn = W.soft_button(label, None, card)
             btn.setToolTip(command)
             btn.clicked.connect(
                 lambda _c=False, cmd=command, l=label: self.runner.run(cmd, l))
-            grid.addWidget(btn, index, 0)
-        grid.setColumnStretch(0, 1)
-        card.add_layout(grid)
-        return card
-
-    def _build_dcs_card(self):
-        """DCS 包构造：只负责算出字节序列，不往设备写。
-
-        按屏体 spec 手敲 `0x39,0x00,0x00,0x0N` 前缀很容易错一个字节，
-        这里给命令和参数就够，前导码和长度字节自动算；结果可复制去贴代码
-        或贴 spec。
-        """
-        card = W.Card("DCS 包构造")
-
-        row = card.add_row()
-        row.addWidget(W.field_label("命令", card))
-        self.dcs_cmd = QLineEdit(card)
-        self.dcs_cmd.setPlaceholderText("如 0x1a")
-        self.dcs_cmd.setFixedWidth(84)
-        self.dcs_cmd.returnPressed.connect(self.build_dcs)
-        row.addWidget(self.dcs_cmd)
-
-        row.addWidget(W.field_label("参数", card))
-        self.dcs_params = QLineEdit(card)
-        self.dcs_params.setPlaceholderText("空格分隔，如 0x2b 0x3c")
-        # 这张卡只占半宽，最小宽度给 110 就够；给 160 会把模块顶出视口
-        self.dcs_params.setMinimumWidth(110)
-        self.dcs_params.returnPressed.connect(self.build_dcs)
-        row.addWidget(self.dcs_params, 1)
-
-        build_btn = W.accent_button("生成", "package", card)
-        build_btn.setToolTip("按参数个数自动选短包(0x05)/带参短包(0x15)/长包(0x39)")
-        build_btn.clicked.connect(self.build_dcs)
-        row.addWidget(build_btn)
-
-        result_row = card.add_row()
-        result_row.addWidget(W.field_label("字节序列", card))
-        self.dcs_data = QLineEdit(card)
-        self.dcs_data.setReadOnly(True)
-        self.dcs_data.setPlaceholderText("生成后显示，可直接复制")
-        self.dcs_data.setMinimumWidth(110)
-        result_row.addWidget(self.dcs_data, 1)
-        copy_btn = W.soft_button("复制", None, card)
-        copy_btn.setToolTip("复制字节序列到剪贴板")
-        copy_btn.clicked.connect(self.copy_dcs)
-        result_row.addWidget(copy_btn)
-
-        self.dcs_kind_label = W.heading(
-            "DCS 短包/长包按参数个数自动判定，生成后可直接复制；"
-            "要下发就用 Shell Tools 的自定义命令写节点。", card)
-        card.add(self.dcs_kind_label)
+            row.addWidget(btn, 1)
         return card
 
     def _build_timing_card(self):
@@ -517,6 +474,31 @@ class DisplayDebugSection(QWidget):
         self.t_lanes.currentIndexChanged.connect(self._recalc_timing)
         row1.addWidget(self.t_lanes)
         row1.addStretch()
+
+        # ---- 预设：选一个立即载入；保存/删除/导出常驻 ----
+        preset_row = card.add_row()
+        preset_row.setSpacing(4)
+        preset_row.addWidget(W.field_label("预设", card))
+        self.timing_preset = QComboBox(card)
+        self.timing_preset.setMinimumWidth(150)
+        self.timing_preset.setToolTip("选择已保存的时序参数，立即填入上面的输入框")
+        self.timing_preset.activated.connect(self._on_timing_preset_chosen)
+        preset_row.addWidget(self.timing_preset, 1)
+
+        preset_save = W.soft_button("保存", "star", card)
+        preset_save.setToolTip("把当前这组时序参数命名保存")
+        preset_save.clicked.connect(self.save_timing_preset)
+        preset_row.addWidget(preset_save)
+
+        preset_delete = W.soft_button("删除", "trash", card)
+        preset_delete.setToolTip("删除当前选中的时序预设")
+        preset_delete.clicked.connect(self.delete_timing_preset)
+        preset_row.addWidget(preset_delete)
+
+        preset_export = W.soft_button("导出", "file", card)
+        preset_export.setToolTip("把所有时序预设导出成文本文件（方便贴 spec / 发给同事）")
+        preset_export.clicked.connect(self.export_timing_presets)
+        preset_row.addWidget(preset_export)
 
         # ---- 屏幕 DPI：按物理尺寸换算 ----
         # 像素尺寸直接复用上面的「分辨率」，这里只需要再给一个物理尺寸：
@@ -691,6 +673,7 @@ class DisplayDebugSection(QWidget):
         # 以前这里还有一行 timing_hint（"实际 pclk × bpp ÷ 0.9 ÷ N lane"）：
         # 它和「每 lane 需求」数值的 tooltip 完全重复，而它也是自动换行标签，
         # 放在纵向布局里同样会抢高度，已经删掉。
+        self._refresh_timing_presets()
         self._recalc_timing()
         return card
 
@@ -997,6 +980,159 @@ class DisplayDebugSection(QWidget):
 
         self.runner.run("dumpsys display", "读取显示时序", on_result=on_result)
 
+    # ================= 时序预设 =================
+
+    def _timing_preset_values(self):
+        """当前输入框里的这组参数（存盘 / 导出用）。"""
+        return {
+            "width": self.t_w.value(), "height": self.t_h.value(),
+            "fps": self.t_fps.value(),
+            "hfp": self.t_hfp.value(), "hbp": self.t_hbp.value(),
+            "hsw": self.t_hsw.value(),
+            "vfp": self.t_vfp.value(), "vbp": self.t_vbp.value(),
+            "vsw": self.t_vsw.value(),
+            "bpp": self.t_bpp.currentData(),
+            "lanes": self.t_lanes.currentData(),
+            "dpi_source": self.t_dpi_src.value(),
+            "dpi_divisor": (0 if self.t_dpi_auto.isChecked()
+                            else self.t_dpi_div.value()),
+        }
+
+    def _refresh_timing_presets(self, select=""):
+        """把文件里的预设灌进下拉框；select 指定要选中的名字。"""
+        box = getattr(self, "timing_preset", None)
+        if box is None:
+            return []
+        items = app_presets.load(app_data.SECTION_TIMING_PRESETS)
+        box.blockSignals(True)
+        box.clear()
+        box.addItem("选择预设…", "")
+        for item in items:
+            box.addItem(item["name"], item["name"])
+        if select:
+            index = box.findData(select)
+            if index >= 0:
+                box.setCurrentIndex(index)
+        box.blockSignals(False)
+        return items
+
+    def _on_timing_preset_chosen(self, index):
+        """下拉框选中一个预设：立即填进输入框。"""
+        name = self.timing_preset.itemData(index)
+        if not name:
+            return None
+        for item in app_presets.load(app_data.SECTION_TIMING_PRESETS):
+            if item.get("name") == name:
+                self._apply_timing_preset(item)
+                self._toast("已载入时序预设「{}」".format(name), "success", 2200)
+                return item
+        return None
+
+    def _apply_timing_preset(self, item):
+        """把一条预设写进各输入框（缺字段就保留原值）。"""
+        mapping = {
+            "width": self.t_w, "height": self.t_h, "fps": self.t_fps,
+            "hfp": self.t_hfp, "hbp": self.t_hbp, "hsw": self.t_hsw,
+            "vfp": self.t_vfp, "vbp": self.t_vbp, "vsw": self.t_vsw,
+        }
+        for key, box in mapping.items():
+            if key not in item:
+                continue
+            try:
+                value = int(round(float(item[key])))
+            except (TypeError, ValueError):
+                continue
+            box.setValue(max(box.minimum(), min(box.maximum(), value)))
+
+        for key, combo in (("bpp", self.t_bpp), ("lanes", self.t_lanes)):
+            if key not in item:
+                continue
+            try:
+                value = int(item[key])
+            except (TypeError, ValueError):
+                continue
+            index = combo.findData(value)
+            if index >= 0:
+                combo.setCurrentIndex(index)
+
+        try:
+            source = int(round(float(item.get("dpi_source", 384))))
+            divisor = int(round(float(item.get("dpi_divisor", 0))))
+        except (TypeError, ValueError):
+            source, divisor = 384, 0
+        self.t_dpi_src.setValue(
+            max(self.t_dpi_src.minimum(), min(self.t_dpi_src.maximum(), source)))
+        self.t_dpi_auto.setChecked(divisor <= 0)
+        if divisor > 0:
+            self.t_dpi_div.setValue(
+                max(self.t_dpi_div.minimum(), min(self.t_dpi_div.maximum(), divisor)))
+        self._recalc_timing()
+        return item
+
+    def save_timing_preset(self):
+        """把当前参数命名存进 DisplayTools.json 的 timing_presets 段。"""
+        current = self.timing_preset.currentData() or ""
+        name, ok = QInputDialog.getText(
+            self, "保存时序预设", "预设名称：", QLineEdit.Normal, current)
+        if not ok or not name.strip():
+            return False
+        item = {"name": name.strip()}
+        item.update(self._timing_preset_values())
+        saved, items = app_presets.upsert(app_data.SECTION_TIMING_PRESETS, item)
+        self._refresh_timing_presets(select=item["name"])
+        if saved:
+            self._toast("时序预设「{}」已保存（共 {} 条）".format(
+                item["name"], len(items)), "success", 2600)
+        else:
+            self._toast("保存失败：数据文件不可写", "error", 3200)
+        return saved
+
+    def delete_timing_preset(self):
+        """删除当前选中的预设。"""
+        name = self.timing_preset.currentData()
+        if not name:
+            self._toast("请先在下拉框里选一个预设", "warning", 2200)
+            return False
+        saved, items = app_presets.remove(
+            app_data.SECTION_TIMING_PRESETS, name)
+        self._refresh_timing_presets()
+        if saved:
+            self._toast("已删除时序预设「{}」（剩 {} 条）".format(
+                name, len(items)), "success", 2400)
+        else:
+            self._toast("删除失败：数据文件不可写", "error", 3200)
+        return saved
+
+    def export_timing_presets(self):
+        """把所有时序预设导出成文本文件。"""
+        items = app_presets.load(app_data.SECTION_TIMING_PRESETS)
+        if not items:
+            self._toast("还没有时序预设可导出", "warning", 2200)
+            return None
+        default = os.path.join(
+            os.path.expanduser("~"),
+            "DisplayTools_timing_presets_{:%Y%m%d}.txt".format(datetime.now()))
+        path, _ = QFileDialog.getSaveFileName(
+            self, "导出时序预设", default, "文本文件 (*.txt)")
+        if not path:
+            return None
+        lines = ["# DisplayTools 时序预设（{} 条）".format(len(items)), ""]
+        for item in items:
+            lines.append("[{}]".format(item["name"]))
+            for key in TIMING_PRESET_FIELDS:
+                if key in item:
+                    lines.append("{} = {}".format(key, item[key]))
+            lines.append("")
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines))
+        except Exception as exc:                            # noqa: BLE001
+            self._toast("导出失败：{}".format(exc), "error", 3600)
+            return None
+        self._toast("已导出 {} 条时序预设到 {}".format(len(items), path),
+                    "success", 3600)
+        return path
+
     def _fill_timing(self, found):
         """把解析结果填进输入框（剪贴板与设备读取共用）。"""
         mapping = {
@@ -1016,42 +1152,6 @@ class DisplayDebugSection(QWidget):
             if index >= 0:
                 self.t_lanes.setCurrentIndex(index)
         self._recalc_timing()
-
-    def build_dcs(self):
-        """按参数个数自动选 DCS 短包/长包，生成字节序列。"""
-        command = timing_mod.parse_hex_bytes(self.dcs_cmd.text())
-        if len(command) != 1:
-            self._toast("命令要正好 1 个字节，例如 0x1a", "error", 3200)
-            self.dcs_kind_label.setText("命令要正好 1 个字节，例如 0x1a")
-            return None
-        params = timing_mod.parse_hex_bytes(self.dcs_params.text())
-        # 负载 = 1 个命令字节 + N 个参数，而长度字节只有 1 字节（上限 255），
-        # 所以参数最多 254 个。以前判的是 > 0xFF（允许 255 个），payload 会变成
-        # 256，长度字节被格式化成 0x100（三位十六进制），整条序列不可用。
-        if len(params) > 0xFE:
-            self._toast("参数最多 254 个（负载 = 命令 + 参数 ≤ 255 字节）",
-                        "error", 3200)
-            self.dcs_kind_label.setText("参数过多：最多 254 个（负载上限 255 字节）")
-            return None
-        sequence = timing_mod.build_dcs_sequence(command[0], params)
-        text = " ".join("0x{:02x}".format(b) for b in sequence)
-        self.dcs_data.setText(text)
-        kind = timing_mod.dcs_kind(command[0], params)
-        self.dcs_kind_label.setText("{} · 共 {} 字节（{} 字节负载 + 4 字节包头）"
-                                    .format(kind, len(sequence), len(params) + 1))
-        self._toast("已生成 {} 字节（{}）".format(len(sequence), kind),
-                    "success", 2600)
-        return sequence
-
-    def copy_dcs(self):
-        text = self.dcs_data.text().strip()
-        if not text:
-            self._toast("先点「生成」", "warning", 2000)
-            return None
-        from PyQt5.QtWidgets import QApplication
-        QApplication.clipboard().setText(text)
-        self._toast("字节序列已复制", "success", 1800)
-        return text
 
     def _toast(self, message, kind="info", duration=2200):
         window = self.window()
@@ -1187,8 +1287,8 @@ class DisplayDebugSection(QWidget):
         if text:
             self.fps_combo.setCurrentText(text)
 
-    # DCS 读写节点与 ESD 重置已按 func-list 移除（编号 31/32/33）：
-    # 屏体写入现在统一走 Shell Tools 的自定义命令，这边只负责算字节序列。
+    # DCS 读写节点、DCS 包构造与 ESD 重置已按 func-list / 用户要求移除：
+    # 屏体写入现在统一走 Shell Tools 的自定义命令。
 
     def on_page_shown(self):
         """进页面就静默读一次设备状态：亮度量程、当前亮度、分辨率。

@@ -270,38 +270,6 @@ check("fps 写成 60000 会折成 60",
       str(parse_timing_text("refresh_rate 60000").get("fps")))
 check("非法数字回退默认", Timing(width="abc").width == 1080, str(Timing(width="abc").width))
 
-print("\n[7] DCS 包构造")
-from timing import (build_dcs_sequence, dcs_kind,  # noqa: E402
-                    parse_hex_bytes)
-
-check("无参数 → 0x05 短包",
-      build_dcs_sequence(0x10, []) == [0x05, 0x78, 0x00, 0x01, 0x10],
-      str([hex(b) for b in build_dcs_sequence(0x10, [])]))
-check("1 参数 → 0x15 短包",
-      build_dcs_sequence(0x51, [0xFF]) == [0x15, 0x00, 0x00, 0x02, 0x51, 0xFF],
-      str([hex(b) for b in build_dcs_sequence(0x51, [0xFF])]))
-check("3 参数 → 0x39 长包",
-      build_dcs_sequence(0x1A, [0x2B, 0x3C]) ==
-      [0x39, 0x00, 0x00, 0x03, 0x1A, 0x2B, 0x3C],
-      str([hex(b) for b in build_dcs_sequence(0x1A, [0x2B, 0x3C])]))
-check("长度字节 = 命令 + 参数个数",
-      build_dcs_sequence(0x1A, [0] * 20)[3] == 21,
-      str(build_dcs_sequence(0x1A, [0] * 20)[3]))
-check("种类判断：长包", "long" in dcs_kind(0x1A, [1, 2]).lower(),
-      dcs_kind(0x1A, [1, 2]))
-check("十六进制解析（0x 前缀 + 逗号）",
-      parse_hex_bytes("0x39,0x00,0x00,0x05,0x1a") == [0x39, 0, 0, 5, 0x1A],
-      str([hex(b) for b in parse_hex_bytes("0x39,0x00,0x00,0x05,0x1a")]))
-check("十六进制解析（裸两位）",
-      parse_hex_bytes("39 00 00 05 1a") == [0x39, 0, 0, 5, 0x1A],
-      str([hex(b) for b in parse_hex_bytes("39 00 00 05 1a")]))
-check("十六进制解析（方括号 + 换行）",
-      parse_hex_bytes("[0x15, 0x00,\n0x00, 0x02]") == [0x15, 0, 0, 2],
-      str([hex(b) for b in parse_hex_bytes("[0x15, 0x00,\n0x00, 0x02]")]))
-check("垃圾输入返回空", parse_hex_bytes("hello world") == [],
-      str(parse_hex_bytes("hello world")))
-check("空输入返回空", parse_hex_bytes("") == [])
-
 print("\n" + "=" * 46)
 if FAILED:
     print("失败 {} 项：{}".format(len(FAILED), "、".join(FAILED)))

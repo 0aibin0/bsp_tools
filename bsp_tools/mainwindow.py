@@ -33,6 +33,11 @@ from sidebar import Sidebar
 #: 窗口最小尺寸的绝对下限：再小内容会挤成一团，宁可让页内滚动条兜底
 MIN_WINDOW_WIDTH = 960
 MIN_WINDOW_HEIGHT = 560
+#: 正常屏幕的默认 / 舒适尺寸
+DEFAULT_WINDOW_WIDTH = 1360
+DEFAULT_WINDOW_HEIGHT = 840
+#: 默认窗口尺寸版本：老版本存过的大尺寸只迁移一次，之后用户拖多大就记多大
+WINDOW_DEFAULT_VERSION = 3
 #: 逻辑尺寸低于这里视为窄屏/小屏，启用紧凑布局
 COMPACT_BREAKPOINT_WIDTH = 1360
 COMPACT_BREAKPOINT_HEIGHT = 800
@@ -44,12 +49,12 @@ WINDOW_FRAME_HEIGHT = 48
 def compute_window_min_size(available):
     """按屏幕可用区收最小窗口尺寸，避免窗口比屏幕还大。
 
-    1300×700 是内容按三列排布时的舒适下限；但在 1920×1080@150% 下
+    1200×700 是内容按三列排布时的舒适下限；但在 1920×1080@150% 下
     逻辑可用区只有 1280×693，硬性 1300×700 会让窗口超出屏幕，右侧
     状态栏和设备下拉框看不到。页内（常用工具 / Shell Tools）已有滚动兜底，
     所以这里可以按可用区收。返回值再夹到绝对下限，防止极端小屏把布局压烂。
     """
-    width, height = 1300, 700
+    width, height = 1200, 700
     if available is not None and available.width() > 0:
         width = min(width, available.width() - 40)
         height = min(height, available.height() - 60)
@@ -301,7 +306,7 @@ class MainWindow(QMainWindow):
         icon_path = resource_path('icon_img', 'classification.png')
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
-        self.resize(1360, 880)
+        self.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
 
         self.pages = _LazyPageMap(self)
         self._page_factories = {}
@@ -360,6 +365,15 @@ class MainWindow(QMainWindow):
         config = app_config.config()
         width = config.get_int("window_width", 0)
         height = config.get_int("window_height", 0)
+        # 老版本默认 1360×840（实际常被拖到 1471×906）。升级后把旧尺寸
+        # 只忽略一次，让所有人先看到新的 1240×800；之后再拖多大都照常记住。
+        version = config.get_int("window_default_version", 1)
+        if version < WINDOW_DEFAULT_VERSION:
+            width = height = 0
+            # 同时把旧尺寸清掉：迁移后用户如果直接强杀进程，下次启动也不会
+            # 又捡回 1920×1080 这种大尺寸。正常关窗会写入新的实际尺寸。
+            config.update(window_default_version=WINDOW_DEFAULT_VERSION,
+                          window_width=0, window_height=0)
         min_width, min_height = self.minimumWidth(), self.minimumHeight()
         if width >= min_width and height >= min_height:
             screen = QApplication.primaryScreen()
@@ -387,8 +401,8 @@ class MainWindow(QMainWindow):
                 self.move(x, y)
             return
 
-        default_width = min(max(1360, self.content_min_width), 1700)
-        default_height = min(max(840, self.content_min_height), 1000)
+        default_width = min(max(DEFAULT_WINDOW_WIDTH, self.content_min_width), 1700)
+        default_height = min(max(DEFAULT_WINDOW_HEIGHT, self.content_min_height), 1000)
         if self._screen_available is not None:
             default_width = min(default_width,
                                 self._screen_available.width() - WINDOW_FRAME_WIDTH)
@@ -462,7 +476,10 @@ class MainWindow(QMainWindow):
 
         before = app_config.config().get("toolchain_dir", "")
         dialog = SettingsDialog(self)
-        if dialog.exec_() != dialog.Accepted:
+        result = dialog.exec_()
+        # 导入配置是立即生效的（即使随后点了取消），让收藏页刷新一下
+        self.on_commands_changed()
+        if result != dialog.Accepted:
             return
         if getattr(dialog, "restart_requested", False):
             self.restart_application()
@@ -956,6 +973,7 @@ class MainWindow(QMainWindow):
         page = self.pages.get("shell")
         if page is None:
             return
+        command_store.store().record_recent(command)
         self.nav.select("shell")
         page.run_command(command, label)
         self.toast(f"已在 Shell Tools 执行：{label}", "info")
@@ -980,7 +998,24 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.37 (2026-12-03, 当前)\n"
+                       "v3.2.38 (2026-12-03, 当前)\n"
+                       "  - 新功能：\n"
+                       "    · 时序参数预设：命名保存 / 载入 / 删除 / 导出 txt；\n"
+                       "    · 常用工具新增「无线调试」：tcpip 5555 / connect /\n"
+                       "      disconnect，IP 历史自动保存；\n"
+                       "    · Ctrl+K 命令面板顶部显示最近使用（最多 10 条，去重）；\n"
+                       "    · 设置里支持配置 / 命令集导出与合并导入；\n"
+                       "    · 日志分析新增过滤预设（显示/DSI、ESD、Panic、闪屏、触摸）。\n"
+                       "  - 界面：\n"
+                       "    · 默认窗口 1360×840（老版本存过的大尺寸只忽略一次），\n"
+                       "      Shell Tools 内容可完整显示；\n"
+                       "    · 执行结果面板加宽到 280px（文本框 250px），复制 / 导出 /\n"
+                       "      清除 / 停止不再被压缩；\n"
+                       "    · 执行结果面板新增「清除」按钮；\n"
+                       "    · 显示调试删除 DCS 包构造整块，Panel 信息改横排，\n"
+                       "      时序 / 带宽卡不再被压扁。\n"
+                       "  - selftest 364 → 388 项。\n\n"
+                       "v3.2.37 (2026-12-03)\n"
                        "  - 启动 / 关窗稳定性：\n"
                        "    · 关窗保存几何时不再遍历所有惰性页面（原来会把 4 个页面\n"
                        "      全建出来，实测多花 122ms，页面构造异常还会让关窗变崩）；\n"
@@ -1538,13 +1573,14 @@ class MainWindow(QMainWindow):
 
     def show_help(self):
         lines = [
-            '【常用工具】9 个模块，命令输出显示在右侧面板（不会跳页）',
+            '【常用工具】10 个模块，命令输出显示在右侧面板（不会跳页）',
             '  日志分析   - 抓取 logcat/dmesg/ylog，关键字过滤/高亮、错误提取、导出',
             '  设备信息   - 设备型号 / 系统 / 屏幕 / 温度 / 电量，可导出报告',
-            '  显示调试   - 背光、分辨率、刷新率、DCS 包构造、时序/带宽计算（含 DPI 分频）',
+            '  显示调试   - 背光、分辨率、刷新率、时序/带宽计算（含 DPI 分频）、屏幕 DPI',
             '  现场包     - 一键抓全现场证据并打包 zip（可对每台设备各抓一份）',
             '  触摸调试   - 点击/滑动/按键注入、触摸可视化开关、getevent 抓取',
             '  系统调试   - 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启到 bootloader',
+            '  无线调试   - ADB over Wi-Fi：tcpip / connect / disconnect，IP 历史',
             '  性能监控   - CPU/内存/温度/帧率采样、趋势曲线与采样记录',
             '  文件管理   - 浏览设备目录、上传下载、常用路径书签',
             '  命令收藏   - 常用命令增删改查，双击直接执行',

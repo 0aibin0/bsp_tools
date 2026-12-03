@@ -95,9 +95,30 @@ class CommandPaletteDialog(QDialog):
     # ================= 数据 → 列表 =================
 
     def filter(self, keyword=""):
-        """按关键字刷新列表；关键字本身也能当命令执行（列表最后那条）。"""
+        """按关键字刷新列表；关键字本身也能当命令执行（列表最后那条）。
+
+        关键字为空时顶部先列「最近使用」（最多 10 条），下面再列全部收藏；
+        最近用过的命令不会在下面重复出现。
+        """
         self.listing.clear()
+        typed = (keyword or "").strip()
+        recent = []
+        if not typed:
+            recent = self.store.recent() if hasattr(self.store, "recent") else []
+            for command in recent:
+                index = self.store.find_by_command(command)
+                name = (self.store.items[index]["name"]
+                        if index is not None else default_label(command))
+                entry = QListWidgetItem(
+                    theme.icon("history", theme.PRIMARY, 16, 1.6),
+                    f"最近 · {name}    ·    {command}")
+                entry.setData(Qt.UserRole, command)
+                entry.setToolTip("最近使用 · {}".format(command))
+                self.listing.addItem(entry)
+
         for _index, item in self.store.search(keyword):
+            if item["command"] in recent:
+                continue
             entry = QListWidgetItem(
                 theme.icon("terminal", theme.PRIMARY, 16, 1.6),
                 f"{item['name']}    ·    {item['command']}")
@@ -105,7 +126,6 @@ class CommandPaletteDialog(QDialog):
             entry.setToolTip(f"{item['group']} · {item['command']}")
             self.listing.addItem(entry)
 
-        typed = (keyword or "").strip()
         if typed:
             entry = QListWidgetItem(
                 theme.icon("arrow_right", theme.TEXT_MUTED, 16, 1.6),

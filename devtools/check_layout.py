@@ -173,7 +173,8 @@ def main():
             w, h = arg.lower().split("x")
             sizes.append((int(w), int(h)))
     if not sizes:
-        sizes = [(1360, 860), (1280, 800), (1100, 840), (1440, 900), (1920, 1080)]
+        sizes = [(1360, 840), (1300, 840), (1360, 860), (1280, 800),
+                 (1100, 840), (1440, 900), (1920, 1080)]
 
     app = QApplication([])
     app.setFont(theme.app_font())

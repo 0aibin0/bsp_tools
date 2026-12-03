@@ -28,6 +28,7 @@ from tools_display import DisplayDebugSection
 from tools_perf import PerfSection
 from tools_touch import TouchSection
 from tools_system import SystemSection
+from tools_wifi import WifiSection
 from tools_sitepack import SitePackSection
 
 
@@ -42,6 +43,7 @@ SECTIONS = [
     ("sitepack", "现场包", "package", SitePackSection),
     ("touch", "触摸调试", "grid", TouchSection),
     ("system", "系统调试", "cpu", SystemSection),
+    ("wifi", "无线调试", "phone", WifiSection),
     ("perf", "性能监控", "monitor", PerfSection),
     ("files", "文件管理", "folder", FileManagerSection),
     ("favorites", "命令收藏", "star", FavoritesSection),
@@ -101,7 +103,7 @@ class CommonToolsPage(BaseToolPage):
         self.splitter.setStretchFactor(0, 3)
         self.splitter.setStretchFactor(1, 0)
         # 输出面板 270px（内含文本框实测 240px），尺寸在 _apply_split_sizes() 里定
-        self.splitter.setSizes([700, 270])
+        self.splitter.setSizes([700, 280])
         self.splitter.splitterMoved.connect(self._on_splitter_moved)
         layout.addWidget(self.splitter, 1)
 
@@ -226,7 +228,7 @@ class CommonToolsPage(BaseToolPage):
         换成共享实例后输出统一落在本页底部面板，模块里不用再放一份。
         性能监控有自己的采样定时器 + 独立 runner，不在此列。
         """
-        for key in ("display", "favorites", "touch", "system"):
+        for key in ("display", "favorites", "touch", "system", "wifi"):
             section = self.sections.get(key)
             if section is None:
                 continue
@@ -333,13 +335,12 @@ class CommonToolsPage(BaseToolPage):
             # 面板收起时内容区直接用满
             self._set_split_sizes([total, 0])
             return
-        content_need = 610          # 最宽模块（触摸屏 600）的最小宽度 + 余量
-        # 输出面板给 270px：卡片左右各有 15px 内边距，所以里面文本框实测 240px
-        # （用户按文本框宽度要求 240）。窗口不够宽时优先保内容区，
-        # 面板退让但不少于 150px，避免内容被裁。
-        # 注意：紧凑模式也不收窄这里——240px 文本框是固定约定，
-        # 窄屏优先靠内容区滚动 / 侧边栏收窄来腾宽度。
-        output_width = 270
+        content_need = 600          # 最宽模块（触摸屏 600）的最小宽度
+        # 输出面板给 280px：卡片左右各有 15px 内边距，所以里面文本框实测 250px。
+        # 四个按钮（复制 / 导出 / 清除 / 停止）各约 52px，240px 时已经贴边，
+        # 250px 留出余量，避免字体稍大就被压缩。
+        # 窗口不够宽时优先保内容区，面板退让但不少于 150px，避免内容被裁。
+        output_width = 280
         content_width = total - output_width
         if content_width < content_need:
             output_width = max(total - content_need, 150)

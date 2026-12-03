@@ -192,6 +192,11 @@ class ResultPanel(QWidget):
         self.export_btn.clicked.connect(self.export_requested.emit)
         buttons.addWidget(self.export_btn)
 
+        self.clear_btn = W.soft_button("清除", None, card)
+        self.clear_btn.setToolTip("清空右侧面板里的命令与输出")
+        self.clear_btn.clicked.connect(self.clear)
+        buttons.addWidget(self.clear_btn)
+
         buttons.addStretch()
         self.stop_btn = W.danger_button("停止", None, card)
         self.stop_btn.setToolTip("中断正在执行的命令")

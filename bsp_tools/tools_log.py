@@ -41,6 +41,16 @@ LEVEL_PATTERNS = [
     ("D", re.compile(r"(^|\s)D[\s/]|D/|debug", re.I)),
 ]
 
+#: 常用过滤关键字组（选择后直接填进「关键字」框）
+LOG_FILTER_PRESETS = [
+    ("全部（清空关键字）", ""),
+    ("显示 / DSI", "display|dsi|lcm|panel|backlight|vsync"),
+    ("ESD", "esd|esd_check|esd_recover"),
+    ("Panic / 异常", "panic|oops|exception|fatal|timeout|failed"),
+    ("闪屏 / Flicker", "flicker|screen|frame|fps|refresh"),
+    ("触摸", "touch|tp_|input|abs_"),
+]
+
 MAX_BUFFER_LINES = 20000
 # 待渲染队列上限：输出比渲染快时（dmesg -w 启动瞬间）只保留最后这些行
 MAX_PENDING_LINES = 3000
@@ -126,6 +136,18 @@ class LogAnalyzerSection(QWidget):
         self.filter_edit.setMinimumWidth(180)
         self.filter_edit.textChanged.connect(lambda _t: self.render())
         switch_row.addWidget(self.filter_edit, 1)
+
+        # 预设单独一行：和上面那排开关挤一起会把关键字框压到 180px 以下
+        preset_row = bar.add_row()
+        preset_row.addWidget(W.field_label("过滤预设", bar))
+        self.filter_preset = QComboBox(bar)
+        for label, pattern in LOG_FILTER_PRESETS:
+            self.filter_preset.addItem(label, pattern)
+        self.filter_preset.setMinimumWidth(180)
+        self.filter_preset.setToolTip("选择一组常用关键字，自动填入上面的「关键字」框")
+        self.filter_preset.activated.connect(self._apply_filter_preset)
+        preset_row.addWidget(self.filter_preset)
+        preset_row.addStretch()
 
         layout.addWidget(bar)
 
@@ -326,6 +348,12 @@ class LogAnalyzerSection(QWidget):
             return re.compile(pattern, re.I)
         except re.error:
             return None
+
+    def _apply_filter_preset(self, index):
+        """选择预设：把关键字组填进过滤框（「全部」就是清空）。"""
+        pattern = self.filter_preset.itemData(index) or ""
+        self.filter_edit.setText(pattern)
+        return pattern
 
     def _matches(self, line):
         if self.only_error.isChecked() and not LEVEL_PATTERNS[0][1].search(line):

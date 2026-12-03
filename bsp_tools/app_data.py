@@ -43,6 +43,26 @@ LEGACY_BOOKMARKS = "path_bookmarks.json"
 SECTION_CONFIG = "config"
 SECTION_COMMANDS = "commands"
 SECTION_BOOKMARKS = "path_bookmarks"
+#: 时序参数预设（tools_display 时序卡）
+SECTION_TIMING_PRESETS = "timing_presets"
+#: 命令面板最近使用（command_store）
+SECTION_RECENT = "recent_commands"
+
+#: 导入 / 导出时带走的段。窗口尺寸、工具链路径等跟机器绑定的不在此列，
+#: 由 config_transfer 单独处理。
+TRANSFER_SECTIONS = (SECTION_COMMANDS, SECTION_BOOKMARKS,
+                     SECTION_TIMING_PRESETS)
+
+#: 路径书签的内置默认值。段不存在时用这份；段存在但是空数组就是空。
+DEFAULT_BOOKMARKS = [
+    "/sdcard/",
+    "/sdcard/DCIM/",
+    "/sdcard/Pictures/",
+    "/sdcard/Download/",
+    "/data/local/tmp/",
+    "/data/ylog/",
+    "/d/",
+]
 
 
 def data_dir():
@@ -117,9 +137,14 @@ class AppData:
                 "version": raw.get("version", 1),
                 SECTION_CONFIG: config if isinstance(config, dict) else {},
             }
-            for name in (SECTION_COMMANDS, SECTION_BOOKMARKS):
-                if isinstance(raw.get(name), list):
-                    self._data[name] = raw[name]
+            # 除了 config（对象），其余段都是列表。未知段也原样保留，
+            # 这样新增预设段（timing_presets / recent_commands）时不会因为
+            # 加载白名单没更新而丢数据。
+            for name, value in raw.items():
+                if name in ("version", SECTION_CONFIG):
+                    continue
+                if isinstance(value, list):
+                    self._data[name] = value
             return self._data
         # 没有新文件（或读坏了）：看看有没有老文件要迁移
         if migrate:

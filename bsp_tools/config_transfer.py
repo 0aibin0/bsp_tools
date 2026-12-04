@@ -4,7 +4,8 @@
 
 - `commands`：命令收藏（Ctrl+K 与命令收藏页共用）
 - `path_bookmarks`：设备路径书签
-- `timing_presets`：时序预设
+- `timing_presets`：时序 / 屏体档案
+- `log_filter_presets`：日志过滤自定义预设
 - `config`：大部分设置（窗口位置、工具链路径等跟机器绑定的键除外）
 
 导入一律是**合并**，不覆盖本机已有条目：命令按命令文本去重，书签取并集，
@@ -96,10 +97,13 @@ def import_from(path):
         if result["bookmarks"]:
             data.set_section(app_data.SECTION_BOOKMARKS, merged)
 
-    # ---- 时序预设 ----
+    # ---- 时序 / 日志预设 ----
     result["presets"] += app_presets.merge(
         app_data.SECTION_TIMING_PRESETS,
         raw.get(app_data.SECTION_TIMING_PRESETS))
+    result["presets"] += app_presets.merge(
+        app_data.SECTION_LOG_PRESETS,
+        raw.get(app_data.SECTION_LOG_PRESETS))
 
     # ---- 设置：只补本机没有的键，跳过机器相关项 ----
     incoming_config = raw.get(app_data.SECTION_CONFIG)

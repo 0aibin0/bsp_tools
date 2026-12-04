@@ -45,13 +45,15 @@ SECTION_COMMANDS = "commands"
 SECTION_BOOKMARKS = "path_bookmarks"
 #: 时序参数预设（tools_display 时序卡）
 SECTION_TIMING_PRESETS = "timing_presets"
+#: 日志过滤自定义预设（tools_log）
+SECTION_LOG_PRESETS = "log_filter_presets"
 #: 命令面板最近使用（command_store）
 SECTION_RECENT = "recent_commands"
 
 #: 导入 / 导出时带走的段。窗口尺寸、工具链路径等跟机器绑定的不在此列，
 #: 由 config_transfer 单独处理。
 TRANSFER_SECTIONS = (SECTION_COMMANDS, SECTION_BOOKMARKS,
-                     SECTION_TIMING_PRESETS)
+                     SECTION_TIMING_PRESETS, SECTION_LOG_PRESETS)
 
 #: 路径书签的内置默认值。段不存在时用这份；段存在但是空数组就是空。
 DEFAULT_BOOKMARKS = [

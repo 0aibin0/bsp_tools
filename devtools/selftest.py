@@ -2031,24 +2031,121 @@ def main():
         display._refresh_timing_presets()
         display.t_w.setValue(1234)
         display.t_hfp.setValue(11)
+        display.dpi_mode.setCurrentIndex(display.dpi_mode.findData("diag"))
+        display.dpi_diag.setValue(6.7)
         original_get_text = QInputDialog.getText
         QInputDialog.getText = staticmethod(lambda *a, **k: ("自测时序", True))
         try:
             display.save_timing_preset()
         finally:
             QInputDialog.getText = original_get_text
-        check("时序预设保存后出现在下拉框",
+        check("屏体档案保存后出现在下拉框",
               display.timing_preset.findData("自测时序") >= 0,
               str(display.timing_preset.count()))
         display.t_w.setValue(1)
+        display.dpi_diag.setValue(1.0)
         display._on_timing_preset_chosen(
             display.timing_preset.findData("自测时序"))
-        check("载入时序预设回填参数",
-              display.t_w.value() == 1234 and display.t_hfp.value() == 11,
-              "{}/{}".format(display.t_w.value(), display.t_hfp.value()))
+        check("载入屏体档案回填时序与 DPI",
+              display.t_w.value() == 1234 and display.t_hfp.value() == 11
+              and abs(display.dpi_diag.value() - 6.7) < 0.01,
+              "{}/{}/{}".format(display.t_w.value(), display.t_hfp.value(),
+                                display.dpi_diag.value()))
         display.delete_timing_preset()
-        check("删除时序预设后下拉框里没有了",
+        check("删除屏体档案后下拉框里没有了",
               display.timing_preset.findData("自测时序") < 0)
+
+        # ---- 日志错误聚类 / 自定义过滤预设 ----
+        from tools_log import summarize_error_lines, format_error_summary
+        summary = summarize_error_lines([
+            "01-01 10:00:01.000  1234  1234 E DisplayManager: failed to set mode 1080x2400",
+            "01-01 10:00:02.000  1234  1234 E DisplayManager: failed to set mode 1220x2712",
+            "01-01 10:00:03.000  1234  1234 W SurfaceFlinger: duplicate frame",
+        ])
+        check("错误摘要统计错误/警告",
+              summary["errors"] == 2 and summary["warnings"] == 1,
+              str(summary))
+        check("同类错误被聚成一组且计数为 2",
+              len(summary["clusters"]) == 1
+              and summary["clusters"][0]["count"] == 2,
+              str(summary["clusters"]))
+        report = format_error_summary(summary)
+        check("错误摘要报告带聚类次数", "×2" in report, report[:120])
+        check("日志页有「错误摘要」入口",
+              hasattr(log, "summary_btn")
+              and hasattr(log, "save_preset_btn")
+              and hasattr(log, "delete_preset_btn"))
+
+        log._refresh_filter_presets()
+        log.filter_edit.setText("panic|oops")
+        original_get_text = QInputDialog.getText
+        QInputDialog.getText = staticmethod(lambda *a, **k: ("自测日志过滤", True))
+        try:
+            saved = log.save_filter_preset()
+        finally:
+            QInputDialog.getText = original_get_text
+        custom = [i for i in range(log.filter_preset.count())
+                  if isinstance(log.filter_preset.itemData(i), dict)]
+        check("自定义日志预设保存后出现在下拉框",
+              saved and len(custom) == 1
+              and log.filter_preset.itemData(custom[0])["name"] == "自测日志过滤",
+              str(custom))
+        log.delete_filter_preset()
+        custom = [i for i in range(log.filter_preset.count())
+                  if isinstance(log.filter_preset.itemData(i), dict)]
+        check("自定义日志预设可以删除", not custom, str(custom))
+
+        # ---- 触摸事件解析 / 回放脚本 ----
+        from tools_touch import (parse_getevent, build_replay_script,
+                                 save_touch_recording, load_touch_recording)
+        raw = (
+            "[   1.000000] /dev/input/event2: 0003 0039 00000001\n"
+            "[   1.010000] /dev/input/event2: 0003 0035 00000123\n"
+            "[   1.020000] /dev/input/event2: 0000 0000 00000000\n"
+        )
+        events = parse_getevent(raw)
+        check("getevent 解析出 3 个事件", len(events) == 3, str(events))
+        script = build_replay_script(events)
+        check("回放脚本包含 sendevent 与 sleep",
+              "sendevent /dev/input/event2 3 57 1" in script
+              and "sleep 0.010" in script, script)
+        touch_path = os.path.join(tmp_dir, "touch.json")
+        save_touch_recording(touch_path, events)
+        loaded = load_touch_recording(touch_path)
+        check("触摸录制可保存并读回", loaded == events, str(loaded))
+        touch_page = window.pages["tools"].sections["touch"]
+        check("触摸页有录制 / 回放入口",
+              hasattr(touch_page, "record_btn")
+              and hasattr(touch_page, "replay_btn")
+              and hasattr(touch_page, "record_seconds"))
+
+        # ---- 文件管理多选 / 批量上传 ----
+        from PyQt5.QtWidgets import QAbstractItemView
+        files_page = window.pages["tools"].sections["files"]
+        check("文件列表支持多选与拖拽",
+              files_page.list_widget.selectionMode() ==
+              QAbstractItemView.ExtendedSelection
+              and files_page.list_widget.acceptDrops())
+        p1 = os.path.join(tmp_dir, "a.txt")
+        p2 = os.path.join(tmp_dir, "b.txt")
+        for path in (p1, p2):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("x")
+        calls = []
+        original_run = files_page._run_adb
+        original_refresh = files_page.refresh
+        files_page._run_adb = (lambda args, on_done=None, label="":
+                               (calls.append(args),
+                                on_done and on_done(0, "")))
+        files_page.refresh = lambda: None
+        try:
+            files_page._upload_paths([p1, p2])
+        finally:
+            files_page._run_adb = original_run
+            files_page.refresh = original_refresh
+        check("批量上传为每个文件生成 push 命令",
+              len(calls) == 2 and all(call[0] == "push" for call in calls),
+              str(calls))
 
         # ---- 日志过滤预设 ----
         esd_index = log.filter_preset.findData("esd|esd_check|esd_recover")

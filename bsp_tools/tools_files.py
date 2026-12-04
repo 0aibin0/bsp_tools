@@ -6,11 +6,11 @@
 import os
 import posixpath
 
-from PyQt5.QtCore import Qt, QProcess, QSize
+from PyQt5.QtCore import Qt, QProcess, QSize, pyqtSignal
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
                              QListWidgetItem, QLineEdit, QComboBox, QLabel,
                              QFileDialog, QMessageBox, QMenu, QInputDialog,
-                             QApplication)
+                             QApplication, QAbstractItemView)
 
 import app_data
 import theme
@@ -19,6 +19,37 @@ import ui_widgets as W
 
 
 BOOKMARK_DEFAULTS = app_data.DEFAULT_BOOKMARKS
+
+
+class FileDropList(QListWidget):
+    """支持把本地文件拖进来上传的设备目录列表。"""
+
+    filesDropped = pyqtSignal(list)
+
+    def __init__(self, parent=None):
+        super(FileDropList, self).__init__(parent)
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            return
+        super(FileDropList, self).dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            return
+        super(FileDropList, self).dragMoveEvent(event)
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls()]
+        paths = [path for path in paths if path and os.path.isfile(path)]
+        if paths:
+            self.filesDropped.emit(paths)
+            event.acceptProposedAction()
+            return
+        super(FileDropList, self).dropEvent(event)
 
 
 def bookmarks_path():
@@ -88,12 +119,14 @@ class FileManagerSection(QWidget):
         self.filter_edit.textChanged.connect(lambda _t: self.render_entries())
         list_card.add(self.filter_edit)
 
-        self.list_widget = QListWidget(list_card)
+        self.list_widget = FileDropList(list_card)
         self.list_widget.setIconSize(QSize(16, 16))
         self.list_widget.setAlternatingRowColors(True)
+        self.list_widget.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.list_widget.itemDoubleClicked.connect(self.on_item_activated)
         self.list_widget.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list_widget.customContextMenuRequested.connect(self.show_context_menu)
+        self.list_widget.filesDropped.connect(self._upload_paths)
         list_card.add(self.list_widget, 1)
         layout.addWidget(list_card, 1)
 
@@ -101,11 +134,13 @@ class FileManagerSection(QWidget):
         actions = W.Card("文件操作")
         action_row = actions.add_row()
 
-        self.upload_btn = W.accent_button("上传文件", "upload", actions)
+        self.upload_btn = W.accent_button("上传文件…", "upload", actions)
+        self.upload_btn.setToolTip("可多选；也可以把本地文件直接拖进目录列表")
         self.upload_btn.clicked.connect(self.upload_file)
         action_row.addWidget(self.upload_btn)
 
         self.download_btn = W.soft_button("下载选中", "download", actions)
+        self.download_btn.setToolTip("支持多选；目录会被跳过")
         self.download_btn.clicked.connect(self.download_selected)
         action_row.addWidget(self.download_btn)
 
@@ -119,7 +154,8 @@ class FileManagerSection(QWidget):
 
         action_row.addStretch()
         actions.add(W.heading(
-            "双击目录进入；右键条目可执行下载 / 删除；上传目标为当前目录。", actions))
+            "双击目录进入；右键条目可执行下载 / 删除；上传目标为当前目录；"
+            "支持多选和拖拽上传。", actions))
         layout.addWidget(actions)
 
     # ================= 书签 =================
@@ -344,28 +380,63 @@ class FileManagerSection(QWidget):
         return process
 
     def upload_file(self):
-        local, _ = QFileDialog.getOpenFileName(self, "选择要上传的文件", "", "所有文件 (*)")
-        if not local:
+        locals_, _ = QFileDialog.getOpenFileNames(
+            self, "选择要上传的文件", "", "所有文件 (*)")
+        if not locals_:
+            return
+        self._upload_paths(locals_)
+
+    def _upload_paths(self, paths):
+        files = [path for path in paths if path and os.path.isfile(path)]
+        if not files:
             return
         window = self.window()
         if hasattr(window, 'toast'):
-            window.toast(f"正在上传 {os.path.basename(local)} …", "info")
+            window.toast("正在上传 {} 个文件…".format(len(files)), "info")
 
-        def done(code, output):
+        commands = [["push", path, self.current_path] for path in files]
+
+        def finished(failed):
             if hasattr(window, 'toast'):
+                ok = len(files) - failed
                 window.toast(
-                    f"上传{'完成' if code == 0 else '失败'}：{os.path.basename(local)}",
-                    "success" if code == 0 else "error")
+                    "上传完成：{} 成功 / {} 失败".format(ok, failed),
+                    "success" if not failed else "error")
             self.refresh()
 
-        self._run_adb(["push", local, self.current_path], done)
+        self._run_batch(commands, finished)
+
+    def _run_batch(self, commands, on_finish=None):
+        """并行执行一批 adb 命令，全部结束后回调失败数量。"""
+        total = len(commands)
+        if not total:
+            if on_finish is not None:
+                on_finish(0)
+            return
+        state = {"done": 0, "failed": 0}
+
+        def one_done(code, _output):
+            state["done"] += 1
+            if code != 0:
+                state["failed"] += 1
+            if state["done"] >= total and on_finish is not None:
+                on_finish(state["failed"])
+
+        for command in commands:
+            self._run_adb(command, one_done)
 
     def download_selected(self):
-        path = self._selected_device_path()
-        if not path:
+        items = self.list_widget.selectedItems()
+        if not items:
             return
-        entry = self._selected_entry()
-        if entry and entry['dir']:
+        entries = []
+        for item in items:
+            entry = item.data(Qt.UserRole)
+            if isinstance(entry, dict) and 'name' in entry:
+                entries.append(entry)
+        files = [entry for entry in entries if not entry['dir']]
+        skipped = len(entries) - len(files)
+        if not files:
             QMessageBox.information(self, "提示", "请选择文件而不是目录")
             return
         local_dir = QFileDialog.getExistingDirectory(self, "选择保存目录")
@@ -373,15 +444,21 @@ class FileManagerSection(QWidget):
             return
         window = self.window()
         if hasattr(window, 'toast'):
-            window.toast(f"正在下载 {entry['name']} …", "info")
+            window.toast("正在下载 {} 个文件…".format(len(files)), "info")
 
-        def done(code, _output):
+        commands = [
+            ["pull", posixpath.join(self.current_path, entry['name']), local_dir]
+            for entry in files]
+
+        def finished(failed):
             if hasattr(window, 'toast'):
+                ok = len(files) - failed
+                extra = "，跳过 {} 个目录".format(skipped) if skipped else ""
                 window.toast(
-                    f"下载{'完成' if code == 0 else '失败'}：{entry['name']} → {local_dir}",
-                    "success" if code == 0 else "error")
+                    "下载完成：{} 成功 / {} 失败{}".format(ok, failed, extra),
+                    "success" if not failed else "error")
 
-        self._run_adb(["pull", path, local_dir], done)
+        self._run_batch(commands, finished)
 
     def delete_selected(self):
         path = self._selected_device_path()

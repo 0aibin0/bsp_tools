@@ -194,7 +194,8 @@ class SettingsDialog(QDialog):
         for name, label in ((app_data.SECTION_CONFIG, "设置"),
                             (app_data.SECTION_COMMANDS, "命令收藏"),
                             (app_data.SECTION_BOOKMARKS, "路径书签"),
-                            (app_data.SECTION_TIMING_PRESETS, "时序预设")):
+                            (app_data.SECTION_TIMING_PRESETS, "时序预设"),
+                            (app_data.SECTION_LOG_PRESETS, "日志预设")):
             section = app_data.data().get_section(name)
             if isinstance(section, dict):
                 parts.append("{} {} 项".format(label, len(section)))

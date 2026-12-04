@@ -51,11 +51,12 @@ FRAMEWORK_MAX = 255
 #: 改 timing.Timing.rows() 的条目数时只需调整这里。
 TIMING_COLUMNS = 5
 
-#: 时序预设导出/导入的字段顺序（名字单独处理）。
+#: 屏体档案导出/导入的字段顺序（名字单独处理）。
 TIMING_PRESET_FIELDS = (
     "width", "height", "fps",
     "hfp", "hbp", "hsw", "vfp", "vbp", "vsw",
     "bpp", "lanes", "dpi_source", "dpi_divisor",
+    "dpi_mode", "dpi_diag", "dpi_phys_w", "dpi_phys_h", "dpi_target",
 )
 
 
@@ -474,28 +475,29 @@ class DisplayDebugSection(QWidget):
         row1.addWidget(self.t_lanes)
         row1.addStretch()
 
-        # ---- 预设：选一个立即载入；保存/删除/导出常驻 ----
+        # ---- 屏体档案：选一个立即载入；保存/删除/导出常驻 ----
         preset_row = card.add_row()
         preset_row.setSpacing(4)
-        preset_row.addWidget(W.field_label("预设", card))
+        preset_row.addWidget(W.field_label("屏体档案", card))
         self.timing_preset = QComboBox(card)
         self.timing_preset.setMinimumWidth(150)
-        self.timing_preset.setToolTip("选择已保存的时序参数，立即填入上面的输入框")
+        self.timing_preset.setToolTip(
+            "选择已保存的屏体档案（时序 + 屏幕 DPI），立即填入上面的输入框")
         self.timing_preset.activated.connect(self._on_timing_preset_chosen)
         preset_row.addWidget(self.timing_preset, 1)
 
         preset_save = W.soft_button("保存", "star", card)
-        preset_save.setToolTip("把当前这组时序参数命名保存")
+        preset_save.setToolTip("把当前时序参数和屏幕 DPI 命名保存成屏体档案")
         preset_save.clicked.connect(self.save_timing_preset)
         preset_row.addWidget(preset_save)
 
         preset_delete = W.soft_button("删除", "trash", card)
-        preset_delete.setToolTip("删除当前选中的时序预设")
+        preset_delete.setToolTip("删除当前选中的屏体档案")
         preset_delete.clicked.connect(self.delete_timing_preset)
         preset_row.addWidget(preset_delete)
 
         preset_export = W.soft_button("导出", "file", card)
-        preset_export.setToolTip("把所有时序预设导出成文本文件（方便贴 spec / 发给同事）")
+        preset_export.setToolTip("把所有屏体档案导出成文本文件（方便贴 spec / 发给同事）")
         preset_export.clicked.connect(self.export_timing_presets)
         preset_row.addWidget(preset_export)
 
@@ -977,7 +979,7 @@ class DisplayDebugSection(QWidget):
     # ================= 时序预设 =================
 
     def _timing_preset_values(self):
-        """当前输入框里的这组参数（存盘 / 导出用）。"""
+        """当前输入框里的这组参数（屏体档案，存盘 / 导出用）。"""
         return {
             "width": self.t_w.value(), "height": self.t_h.value(),
             "fps": self.t_fps.value(),
@@ -990,6 +992,11 @@ class DisplayDebugSection(QWidget):
             "dpi_source": self.t_dpi_src.value(),
             "dpi_divisor": (0 if self.t_dpi_auto.isChecked()
                             else self.t_dpi_div.value()),
+            "dpi_mode": self.dpi_mode.currentData(),
+            "dpi_diag": self.dpi_diag.value(),
+            "dpi_phys_w": self.dpi_phys_w.value(),
+            "dpi_phys_h": self.dpi_phys_h.value(),
+            "dpi_target": self.dpi_target.value(),
         }
 
     def _refresh_timing_presets(self, select=""):
@@ -1000,7 +1007,7 @@ class DisplayDebugSection(QWidget):
         items = app_presets.load(app_data.SECTION_TIMING_PRESETS)
         box.blockSignals(True)
         box.clear()
-        box.addItem("选择预设…", "")
+        box.addItem("选择档案…", "")
         for item in items:
             box.addItem(item["name"], item["name"])
         if select:
@@ -1011,19 +1018,19 @@ class DisplayDebugSection(QWidget):
         return items
 
     def _on_timing_preset_chosen(self, index):
-        """下拉框选中一个预设：立即填进输入框。"""
+        """下拉框选中一个屏体档案：立即填进输入框。"""
         name = self.timing_preset.itemData(index)
         if not name:
             return None
         for item in app_presets.load(app_data.SECTION_TIMING_PRESETS):
             if item.get("name") == name:
                 self._apply_timing_preset(item)
-                self._toast("已载入时序预设「{}」".format(name), "success", 2200)
+                self._toast("已载入屏体档案「{}」".format(name), "success", 2200)
                 return item
         return None
 
     def _apply_timing_preset(self, item):
-        """把一条预设写进各输入框（缺字段就保留原值）。"""
+        """把一条屏体档案写进各输入框（缺字段就保留原值）。"""
         mapping = {
             "width": self.t_w, "height": self.t_h, "fps": self.t_fps,
             "hfp": self.t_hfp, "hbp": self.t_hbp, "hsw": self.t_hsw,
@@ -1060,6 +1067,24 @@ class DisplayDebugSection(QWidget):
         if divisor > 0:
             self.t_dpi_div.setValue(
                 max(self.t_dpi_div.minimum(), min(self.t_dpi_div.maximum(), divisor)))
+
+        mode = str(item.get("dpi_mode", "")).strip()
+        if mode:
+            index = self.dpi_mode.findData(mode)
+            if index >= 0:
+                self.dpi_mode.setCurrentIndex(index)
+        for key, box in (("dpi_diag", self.dpi_diag),
+                         ("dpi_phys_w", self.dpi_phys_w),
+                         ("dpi_phys_h", self.dpi_phys_h),
+                         ("dpi_target", self.dpi_target)):
+            if key not in item:
+                continue
+            try:
+                value = float(item[key])
+            except (TypeError, ValueError):
+                continue
+            box.setValue(max(box.minimum(), min(box.maximum(), value)))
+        self._on_dpi_mode_changed()
         self._recalc_timing()
         return item
 
@@ -1067,7 +1092,7 @@ class DisplayDebugSection(QWidget):
         """把当前参数命名存进 DisplayTools.json 的 timing_presets 段。"""
         current = self.timing_preset.currentData() or ""
         name, ok = QInputDialog.getText(
-            self, "保存时序预设", "预设名称：", QLineEdit.Normal, current)
+            self, "保存屏体档案", "档案名称：", QLineEdit.Normal, current)
         if not ok or not name.strip():
             return False
         item = {"name": name.strip()}
@@ -1075,42 +1100,42 @@ class DisplayDebugSection(QWidget):
         saved, items = app_presets.upsert(app_data.SECTION_TIMING_PRESETS, item)
         self._refresh_timing_presets(select=item["name"])
         if saved:
-            self._toast("时序预设「{}」已保存（共 {} 条）".format(
+            self._toast("屏体档案「{}」已保存（共 {} 条）".format(
                 item["name"], len(items)), "success", 2600)
         else:
             self._toast("保存失败：数据文件不可写", "error", 3200)
         return saved
 
     def delete_timing_preset(self):
-        """删除当前选中的预设。"""
+        """删除当前选中的屏体档案。"""
         name = self.timing_preset.currentData()
         if not name:
-            self._toast("请先在下拉框里选一个预设", "warning", 2200)
+            self._toast("请先在下拉框里选一个档案", "warning", 2200)
             return False
         saved, items = app_presets.remove(
             app_data.SECTION_TIMING_PRESETS, name)
         self._refresh_timing_presets()
         if saved:
-            self._toast("已删除时序预设「{}」（剩 {} 条）".format(
+            self._toast("已删除屏体档案「{}」（剩 {} 条）".format(
                 name, len(items)), "success", 2400)
         else:
             self._toast("删除失败：数据文件不可写", "error", 3200)
         return saved
 
     def export_timing_presets(self):
-        """把所有时序预设导出成文本文件。"""
+        """把所有屏体档案导出成文本文件。"""
         items = app_presets.load(app_data.SECTION_TIMING_PRESETS)
         if not items:
-            self._toast("还没有时序预设可导出", "warning", 2200)
+            self._toast("还没有屏体档案可导出", "warning", 2200)
             return None
         default = os.path.join(
             os.path.expanduser("~"),
-            "DisplayTools_timing_presets_{:%Y%m%d}.txt".format(datetime.now()))
+            "DisplayTools_panel_profiles_{:%Y%m%d}.txt".format(datetime.now()))
         path, _ = QFileDialog.getSaveFileName(
-            self, "导出时序预设", default, "文本文件 (*.txt)")
+            self, "导出屏体档案", default, "文本文件 (*.txt)")
         if not path:
             return None
-        lines = ["# DisplayTools 时序预设（{} 条）".format(len(items)), ""]
+        lines = ["# DisplayTools 屏体档案（{} 条）".format(len(items)), ""]
         for item in items:
             lines.append("[{}]".format(item["name"]))
             for key in TIMING_PRESET_FIELDS:
@@ -1123,7 +1148,7 @@ class DisplayDebugSection(QWidget):
         except Exception as exc:                            # noqa: BLE001
             self._toast("导出失败：{}".format(exc), "error", 3600)
             return None
-        self._toast("已导出 {} 条时序预设到 {}".format(len(items), path),
+        self._toast("已导出 {} 条屏体档案到 {}".format(len(items), path),
                     "success", 3600)
         return path
 

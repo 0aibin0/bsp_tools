@@ -16,8 +16,10 @@ from PyQt5.QtCore import QProcess, Qt, QTimer
 from PyQt5.QtGui import QColor, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QComboBox, QLineEdit, QPlainTextEdit, QFileDialog,
-                             QCheckBox, QLabel, QApplication)
+                             QCheckBox, QLabel, QApplication, QInputDialog)
 
+import app_data
+import app_presets
 import theme
 import toolchain
 import ui_widgets as W
@@ -50,6 +52,91 @@ LOG_FILTER_PRESETS = [
     ("闪屏 / Flicker", "flicker|screen|frame|fps|refresh"),
     ("触摸", "touch|tp_|input|abs_"),
 ]
+
+#: 错误聚类时最多显示多少组，避免摘要本身变成另一份长日志
+MAX_ERROR_CLUSTERS = 20
+
+
+def _split_tag_message(line):
+    """从 logcat / dmesg 行里拆出 (tag, message)；拆不出时 tag 为 "-"。"""
+    text = line or ""
+    # logcat threadtime: "12-04 10:00:00.123  123  456 E Tag : msg"
+    match = re.search(r"\s[VDIWEF]\s+([^:]+?)\s*:\s*(.*)$", text)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    # logcat brief: "E/Tag(123): msg"
+    match = re.search(r"\s[VDIWEF]/([^:(]+)[^:]*:\s*(.*)$", text)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    return "-", text.strip()
+
+
+def _normalize_message(message):
+    """去掉地址/数字/空白差异，把同一类错误归到一组。"""
+    text = message or ""
+    text = re.sub(r"0x[0-9a-fA-F]+", "0x#", text)
+    text = re.sub(r"\d+(?:\.\d+)?", "#", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def summarize_error_lines(lines):
+    """把错误/致命日志按 tag + 归一化消息聚类。
+
+    返回 dict：total / errors / warnings / clusters（按次数倒序）。
+    """
+    lines = list(lines or [])
+    errors = 0
+    warnings = 0
+    clusters = {}
+    for line in lines:
+        if not line or not line.strip():
+            continue
+        is_error = bool(LEVEL_PATTERNS[0][1].search(line))
+        if is_error:
+            errors += 1
+        elif LEVEL_PATTERNS[1][1].search(line):
+            warnings += 1
+            continue
+        else:
+            continue
+        tag, message = _split_tag_message(line)
+        key = (tag.lower(), _normalize_message(message))
+        item = clusters.get(key)
+        if item is None:
+            item = {"tag": tag, "message": _normalize_message(message),
+                    "count": 0, "last": line}
+            clusters[key] = item
+        item["count"] += 1
+        item["last"] = line
+    ordered = sorted(clusters.values(), key=lambda item: (-item["count"],
+                                                          item["tag"].lower()))
+    return {"total": len(lines), "errors": errors, "warnings": warnings,
+            "clusters": ordered}
+
+
+def format_error_summary(summary):
+    """把 summarize_error_lines() 的结果格式化成可读报告。"""
+    lines = [
+        "日志错误摘要",
+        "总行数：{}".format(summary.get("total", 0)),
+        "错误 / 致命：{} 行".format(summary.get("errors", 0)),
+        "警告：{} 行".format(summary.get("warnings", 0)),
+        "错误聚类：{} 组".format(len(summary.get("clusters", []))),
+        "",
+    ]
+    clusters = summary.get("clusters", [])
+    if not clusters:
+        lines.append("没有匹配到错误 / 致命日志。")
+        return "\n".join(lines)
+    for index, item in enumerate(clusters[:MAX_ERROR_CLUSTERS], 1):
+        lines.append("{}. ×{}  [{}] {}".format(
+            index, item["count"], item["tag"], item["message"][:180]))
+        lines.append("   最后一条：{}".format(item["last"].strip()[:220]))
+    if len(clusters) > MAX_ERROR_CLUSTERS:
+        lines.append("... 另有 {} 组未显示".format(
+            len(clusters) - MAX_ERROR_CLUSTERS))
+    return "\n".join(lines)
 
 MAX_BUFFER_LINES = 20000
 # 待渲染队列上限：输出比渲染快时（dmesg -w 启动瞬间）只保留最后这些行
@@ -105,6 +192,11 @@ class LogAnalyzerSection(QWidget):
         self.export_btn.clicked.connect(self.export_log)
         self.export_btn.setToolTip("把当前视图内容导出为文本文件")
         row.addWidget(self.export_btn)
+
+        self.summary_btn = W.soft_button("错误摘要", "search", bar)
+        self.summary_btn.setToolTip("把错误/致命日志按 tag 和消息聚类，快速看刷屏来源")
+        self.summary_btn.clicked.connect(self.show_error_summary)
+        row.addWidget(self.summary_btn)
         row.addStretch()
 
         # 三个开关单独一行：和按钮挤一行会把模块撑到 735px
@@ -141,13 +233,23 @@ class LogAnalyzerSection(QWidget):
         preset_row = bar.add_row()
         preset_row.addWidget(W.field_label("过滤预设", bar))
         self.filter_preset = QComboBox(bar)
-        for label, pattern in LOG_FILTER_PRESETS:
-            self.filter_preset.addItem(label, pattern)
         self.filter_preset.setMinimumWidth(180)
-        self.filter_preset.setToolTip("选择一组常用关键字，自动填入上面的「关键字」框")
+        self.filter_preset.setToolTip(
+            "选择一组常用关键字，自动填入上面的「关键字」框；"
+            "也可以把当前关键字存成自定义预设")
         self.filter_preset.activated.connect(self._apply_filter_preset)
-        preset_row.addWidget(self.filter_preset)
-        preset_row.addStretch()
+        preset_row.addWidget(self.filter_preset, 1)
+
+        self.save_preset_btn = W.soft_button("保存当前", None, bar)
+        self.save_preset_btn.setToolTip("把当前「关键字」框内容存成自定义预设")
+        self.save_preset_btn.clicked.connect(self.save_filter_preset)
+        preset_row.addWidget(self.save_preset_btn)
+
+        self.delete_preset_btn = W.soft_button("删除", "trash", bar)
+        self.delete_preset_btn.setToolTip("删除当前选中的自定义预设（内置预设不能删）")
+        self.delete_preset_btn.clicked.connect(self.delete_filter_preset)
+        preset_row.addWidget(self.delete_preset_btn)
+        self._refresh_filter_presets()
 
         layout.addWidget(bar)
 
@@ -349,11 +451,84 @@ class LogAnalyzerSection(QWidget):
         except re.error:
             return None
 
+    def _refresh_filter_presets(self, select_name=""):
+        """重建预设下拉：内置预设 + 数据文件里的自定义预设。"""
+        self.filter_preset.blockSignals(True)
+        self.filter_preset.clear()
+        for label, pattern in LOG_FILTER_PRESETS:
+            self.filter_preset.addItem(label, pattern)
+        for item in app_presets.load(app_data.SECTION_LOG_PRESETS):
+            entry = {"name": item["name"],
+                     "pattern": str(item.get("pattern", ""))}
+            self.filter_preset.addItem("我的 · {}".format(item["name"]), entry)
+            if item["name"] == select_name:
+                self.filter_preset.setCurrentIndex(
+                    self.filter_preset.count() - 1)
+        self.filter_preset.blockSignals(False)
+
     def _apply_filter_preset(self, index):
         """选择预设：把关键字组填进过滤框（「全部」就是清空）。"""
-        pattern = self.filter_preset.itemData(index) or ""
+        data = self.filter_preset.itemData(index)
+        if isinstance(data, dict):
+            pattern = data.get("pattern", "")
+        else:
+            pattern = data or ""
         self.filter_edit.setText(pattern)
         return pattern
+
+    def save_filter_preset(self):
+        """把当前关键字框存成自定义预设。"""
+        pattern = self.filter_edit.text().strip()
+        if not pattern:
+            self._notify("关键字框是空的，先填一组关键字", "warning")
+            return False
+        current = self.filter_preset.currentData()
+        default = current.get("name", "") if isinstance(current, dict) else ""
+        name, ok = QInputDialog.getText(
+            self, "保存日志过滤预设", "预设名称：", QLineEdit.Normal, default)
+        if not ok or not name.strip():
+            return False
+        saved, items = app_presets.upsert(
+            app_data.SECTION_LOG_PRESETS,
+            {"name": name.strip(), "pattern": pattern})
+        self._refresh_filter_presets(select_name=name.strip())
+        if saved:
+            self._notify("日志预设「{}」已保存（共 {} 条）".format(
+                name.strip(), len(items)), "success")
+        else:
+            self._notify("保存失败：数据文件不可写", "error")
+        return saved
+
+    def delete_filter_preset(self):
+        """删除当前选中的自定义预设；内置预设不允许删。"""
+        data = self.filter_preset.currentData()
+        if not isinstance(data, dict):
+            self._notify("内置预设不能删除；请先选中「我的 · …」", "warning")
+            return False
+        name = data.get("name", "")
+        saved, items = app_presets.remove(
+            app_data.SECTION_LOG_PRESETS, name)
+        self._refresh_filter_presets()
+        if saved:
+            self._notify("已删除日志预设「{}」（剩 {} 条）".format(
+                name, len(items)), "success")
+        else:
+            self._notify("删除失败：数据文件不可写", "error")
+        return saved
+
+    def show_error_summary(self):
+        """把当前缓冲区里的错误/致命日志聚类后弹窗显示。"""
+        summary = summarize_error_lines(self._buffer)
+        report = format_error_summary(summary)
+        from info_dialog import InfoDialog
+        InfoDialog("日志错误摘要", report, self,
+                   width=780, height=560).exec_()
+        return summary
+
+    def _notify(self, message, kind="info"):
+        window = self.window()
+        if hasattr(window, "toast"):
+            window.toast(message, kind, 2600)
 
     def _matches(self, line):
         if self.only_error.isChecked() and not LEVEL_PATTERNS[0][1].search(line):

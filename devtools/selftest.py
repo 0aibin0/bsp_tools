@@ -651,6 +651,12 @@ def main():
         display.t_dpi_src.setValue(384)
         display.t_dpi_auto.setChecked(True)
         app.processEvents()
+        check("时序卡顺序：档案 → DPI → 分辨率 → porch",
+              display.timing_preset.y() < display.dpi_mode.y()
+              < display.t_w.y() < display.t_hfp.y(),
+              "{} {} {} {}".format(display.timing_preset.y(),
+                                   display.dpi_mode.y(), display.t_w.y(),
+                                   display.t_hfp.y()))
 
         shown = {name: label.text() for name, label in display.timing_values.items()}
         check("界面算出需求 pclk 156.16 MHz",

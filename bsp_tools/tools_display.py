@@ -674,6 +674,15 @@ class DisplayDebugSection(QWidget):
         # 以前这里还有一行 timing_hint（"实际 pclk × bpp ÷ 0.9 ÷ N lane"）：
         # 它和「每 lane 需求」数值的 tooltip 完全重复，而它也是自动换行标签，
         # 放在纵向布局里同样会抢高度，已经删掉。
+        # 版式顺序按用户要求：屏体档案 / 屏幕 DPI 提到前两行，分辨率第三行，
+        # 六个 porch 保持第四行。控件创建顺序不变（DPI 行要用到 t_w/t_h），
+        # 最后把三个布局重新插到卡片头部。
+        for layout in (row1, preset_row, dpi_calc):
+            card.body.removeItem(layout)
+        card.body.insertLayout(1, preset_row)
+        card.body.insertLayout(2, dpi_calc)
+        card.body.insertLayout(3, row1)
+
         self._refresh_timing_presets()
         self._recalc_timing()
         return card

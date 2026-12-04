@@ -1250,6 +1250,26 @@ def main():
     check("大小格式化", update_check.human_size(1536) == "1.5 KB",
           update_check.human_size(1536))
 
+    # Release 停在旧版（例如 v3.2.40）时，不应压住更新的 tag
+    original_release = update_check.fetch_latest_release
+    original_latest_tag = update_check.latest_tag
+    try:
+        update_check.fetch_latest_release = lambda timeout=0: {
+            "tag": "v3.2.40", "assets": [], "notes": "old",
+            "html_url": "https://example.invalid/releases/tag/v3.2.40"}
+        update_check.latest_tag = lambda timeout=0: ("v3.2.44", [])
+        checker = update_check.UpdateChecker()
+        got = []
+        checker.finished_with.connect(lambda kind, msg: got.append((kind, msg)))
+        checker.run()
+        check("Release 落后时改用最新 tag",
+              checker.result.get("tag") == "v3.2.44"
+              and got and got[0][0] == "ok",
+              str(checker.result.get("tag")) + " " + str(got[:1]))
+    finally:
+        update_check.fetch_latest_release = original_release
+        update_check.latest_tag = original_latest_tag
+
     # 仓库兜底：contents 目录列表里挑 exe（没建 Release 时走这条路）
     listing = [
         {"name": "notes.txt", "path": "bsp_tools/dist/notes.txt", "size": 3, "url": "u0"},

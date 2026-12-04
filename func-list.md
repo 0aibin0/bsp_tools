@@ -186,6 +186,13 @@
 
 ---
 
+## 本次已执行（v3.2.46）
+
+| 项 | 处理 |
+| --- | --- |
+| 检查更新 | `/releases/latest` 仍返回旧 Release（v3.2.40）时，再查 tags 取较新版本；tags 更新时从仓库 `bsp_tools/dist` 取 exe |
+| 84 | selftest 401 → 402 项（Release 落后时改用最新 tag） |
+
 ## 本次已执行（v3.2.45）
 
 | 项 | 处理 |

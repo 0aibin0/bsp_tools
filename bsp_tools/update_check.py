@@ -596,9 +596,25 @@ class UpdateChecker(QThread):
         if self._stop:
             return
 
-        tag = (release or {}).get("tag") or ""
+        release_tag = (release or {}).get("tag") or ""
+        tag = release_tag
+        # GitHub 的 /releases/latest 只认“最新 Release”，不会自动跟进只有
+        # tag 没有 Release 的版本。之前只要存在 Release 就直接返回，导致
+        # 远端最新版本一直停在旧 Release（例如 v3.2.40）。这里再查一次 tags，
+        # 取 Release 与 tags 里更新的那个；tags 更新时按“仓库 exe”来源处理。
+        try:
+            newest_tag, _all_versions = latest_tag()
+        except Exception:                                   # noqa: BLE001
+            newest_tag = None
+        if newest_tag:
+            release_version = parse_version(release_tag) or (0, 0, 0)
+            tag_version = parse_version(newest_tag) or (0, 0, 0)
+            if tag_version > release_version:
+                tag = newest_tag
+                release = None
+
         if tag:
-            asset = pick_asset(release.get("assets") or [])
+            asset = pick_asset((release or {}).get("assets") or [])
             source = "release" if asset is not None else ""
             if asset is None:
                 # 没有 Release 附件就退回仓库里提交的 exe——"直接从仓库下载"
@@ -608,8 +624,9 @@ class UpdateChecker(QThread):
                 "tag": tag,
                 "asset": asset,
                 "source": source,
-                "notes": release.get("notes") or "",
-                "html_url": release.get("html_url") or release_page_url(tag),
+                "notes": (release or {}).get("notes") or "",
+                "html_url": ((release or {}).get("html_url")
+                             or release_page_url(tag)),
             }
             if is_newer(tag):
                 self.finished_with.emit("newer", self._newer_message(tag))

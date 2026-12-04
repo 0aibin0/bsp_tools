@@ -992,7 +992,12 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.45 (2026-12-04, 当前)\n"
+                       "v3.2.46 (2026-12-04, 当前)\n"
+                       "  - 修「检查更新」被旧 Release 压住：/releases/latest 仍返回\n"
+                       "    旧版（v3.2.40）时，再查 tags 取较新的版本号；tags 更新时\n"
+                       "    从仓库 bsp_tools/dist 取 exe。\n"
+                       "  - selftest 401 → 402 项。\n\n"
+                       "v3.2.45 (2026-12-04)\n"
                        "  - 单文件 exe 裁剪未使用的 Qt 组件：多语言翻译、\n"
                        "    qminimal/qoffscreen/qwebgl 平台插件、未用图片插件。\n"
                        "  - exe 体积 25.1MB → 23.0MB，启动解包量减少。\n"

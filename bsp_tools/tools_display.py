@@ -14,7 +14,7 @@ import math
 import os
 from datetime import datetime
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QProcess
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QComboBox, QLineEdit, QSlider, QLabel, QCheckBox,
                              QSpinBox, QDoubleSpinBox, QSizePolicy, QInputDialog,
@@ -24,6 +24,7 @@ import app_data
 import app_presets
 import theme
 import timing as timing_mod
+import toolchain
 import ui_widgets as W
 
 
@@ -168,6 +169,8 @@ class DisplayDebugSection(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         # runner 由 CommonToolsPage 在 _inject_runner 中注入（本页共享的输出面板）
+        self._rec_process = None
+        self._recording = False
         self._build_ui()
 
     # ================= 界面 =================
@@ -383,6 +386,34 @@ class DisplayDebugSection(QWidget):
             btn.clicked.connect(
                 lambda _c=False, cmd=command, l=label: self.runner.run(cmd, l))
             row.addWidget(btn, 1)
+
+        record_row = card.add_row()
+        record_row.setSpacing(6)
+        record_row.addWidget(W.field_label("录屏", card))
+        self.rec_start_btn = W.accent_button("开始", None, card)
+        self.rec_start_btn.setFixedWidth(58)
+        self.rec_start_btn.setToolTip("开始 screenrecord，最长 3 分钟")
+        self.rec_start_btn.clicked.connect(self.start_recording)
+        record_row.addWidget(self.rec_start_btn)
+
+        self.rec_stop_btn = W.soft_button("停止", None, card)
+        self.rec_stop_btn.setFixedWidth(60)
+        self.rec_stop_btn.setToolTip("停止录屏，文件在 /sdcard/demo.mp4")
+        self.rec_stop_btn.clicked.connect(self.stop_recording)
+        record_row.addWidget(self.rec_stop_btn)
+
+        self.rec_export_btn = W.soft_button("导出", "download", card)
+        self.rec_export_btn.setFixedWidth(72)
+        self.rec_export_btn.setToolTip("把 /sdcard/demo.mp4 导出到本地")
+        self.rec_export_btn.clicked.connect(self.export_recording)
+        record_row.addWidget(self.rec_export_btn)
+
+        self.rec_status = QLabel("未开始", card)
+        self.rec_status.setStyleSheet(
+            "color: {}; font-size: 12px; background: transparent;".format(
+                theme.TEXT_FAINT))
+        record_row.addWidget(self.rec_status)
+        record_row.addStretch()
         return card
 
     def _build_timing_card(self):
@@ -1180,6 +1211,69 @@ class DisplayDebugSection(QWidget):
             if index >= 0:
                 self.t_lanes.setCurrentIndex(index)
         self._recalc_timing()
+
+    # ---------- 录屏 ----------
+
+    def start_recording(self):
+        if (self._rec_process is not None
+                and self._rec_process.state() != QProcess.NotRunning):
+            self._toast("已经在录屏了", "info", 2200)
+            return
+        self._rec_process = QProcess(self)
+        program, args = toolchain.adb_program_args(
+            ["shell", "screenrecord", "/sdcard/demo.mp4",
+             "--time-limit", "180"])
+        self._rec_process.setProgram(program)
+        self._rec_process.setArguments(args)
+        self._rec_process.setProcessChannelMode(QProcess.MergedChannels)
+        self._rec_process.finished.connect(self._on_recording_finished)
+        self._rec_process.start()
+        self._recording = True
+        self.rec_status.setText("录屏中…（最长 3 分钟）")
+        self._toast("开始录屏，点「停止」结束", "success", 2600)
+
+    def _on_recording_finished(self, _code, _status):
+        self._recording = False
+        self._rec_process = None
+        self.rec_status.setText("已停止，可点「导出」")
+
+    def stop_recording(self):
+        if not self._recording and self._rec_process is None:
+            self._toast("当前没有在录屏", "info", 2200)
+            return
+        self._recording = False
+        self.rec_status.setText("正在停止…")
+        self.runner.run(
+            'adb shell pkill -SIGINT screenrecord', "停止录屏",
+            on_result=lambda _code, _out: self.rec_status.setText(
+                "已停止，可点「导出」"))
+
+    def export_recording(self):
+        default = os.path.join(
+            os.path.expanduser("~"),
+            "screenrecord_{:%Y%m%d_%H%M%S}.mp4".format(datetime.now()))
+        path, _ = QFileDialog.getSaveFileName(
+            self, "导出录屏", default, "MP4 视频 (*.mp4)")
+        if not path:
+            return
+        command = 'adb pull /sdcard/demo.mp4 "{}"'.format(path)
+        self.rec_status.setText("正在导出…")
+        self.runner.run(
+            command, "导出录屏",
+            on_result=lambda code, _out: self.rec_status.setText(
+                "已导出 {}".format(path) if code == 0 else "导出失败（文件不存在或路径不可写）"))
+
+    def stop_background(self):
+        process = self._rec_process
+        if process is not None:
+            try:
+                if process.state() != QProcess.NotRunning:
+                    process.kill()
+                    process.waitForFinished(1500)
+            except Exception:                              # noqa: BLE001
+                pass
+        self._rec_process = None
+        self._recording = False
 
     def _toast(self, message, kind="info", duration=2200):
         window = self.window()

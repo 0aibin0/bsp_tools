@@ -345,36 +345,13 @@ class Ui_ShellTools(object):
         flash_layout.addLayout(flash_row)
 
     def _build_func_group(self, parent):
-        """func：4 个功能键 + 自定义命令（原本在 Debug 卡里）。
+        """自定义命令：只保留 adb shell 命令框。
 
-        按 func-list 精简：
-        - 背光滑块去掉（常用工具页的「显示调试」里有更完整的一份）
-        - 「pull」（截图 + 拉取到本地）去掉——侧边栏「快捷操作 → 截图并保存」
-          调的是同一个 on_sc_pull()，留着就是重复入口；只截图不拉取的
-          「screencap」保留，两者不等价。
-
-        adb shell 命令框从 Debug（半宽卡，只有 250px）搬到这里：func 是整宽卡，
-        命令框吃满剩余宽度（1360 窗口下约 660px），长命令能一眼看全，不用左右拖。
+        screencap 与左侧「截图并保存」重复，已删除；rec start / rec stop
+        移到「APK & Tools」卡（录屏和 APK / 投屏同属媒体类操作）。
         """
-        self.groupBox_6, func_layout = self._group(parent, "groupBox_6", "func / 自定义命令")
-
-        grid = QtWidgets.QGridLayout()
-        grid.setSpacing(6)
-
-        # power-key 已挪到侧边栏「电源键」（快捷操作已有入口，页面不再摆一份）
-        func_buttons = [
-            ("func_screencap", "screencap"),
-            ("func_rec_start", "rec start"),
-            ("func_rec_stop", "rec stop"),
-        ]
-        for index, (name, text) in enumerate(func_buttons):
-            btn = self._button(self.groupBox_6, name, text, height=28)
-            setattr(self, name, btn)
-            grid.addWidget(btn, 0, index)
-
-        for col in range(len(func_buttons)):
-            grid.setColumnStretch(col, 1)
-        func_layout.addLayout(grid)
+        self.groupBox_6, func_layout = self._group(
+            parent, "groupBox_6", "自定义命令")
 
         # 自定义命令：命令框吃满整行，Run / Stop 固定在最右
         shell_row = QtWidgets.QHBoxLayout()
@@ -579,10 +556,7 @@ class Ui_ShellTools(object):
         self.fb_mode.setText(t("fastboot mode"))
         self.fb_devices.setText(t("devices"))
         self.fb_reboot.setText(t("reboot"))
-        self.groupBox_6.setTitle(t("func"))
-        self.func_screencap.setText(t("screencap"))
-        self.func_rec_start.setText(t("rec start"))
-        self.func_rec_stop.setText(t("rec stop"))
+        self.groupBox_6.setTitle(t("自定义命令"))
         self.groupBox_gpio.setTitle(t("GPIO"))
         self.gpio_check.setText(t("查询"))
         self.groupBox_2.setTitle(t("Log"))

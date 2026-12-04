@@ -262,11 +262,7 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self.fb_mode.clicked.connect(self.adbrebootbootloader)
         self.fb_reboot.clicked.connect(self.fastbootreboot)
         self.fb_devices.clicked.connect(self.fastbootdevices)
-        # func（背光滑块与 pull 按钮已移除：pull 与侧边栏「截图并保存」重复；
-        # power-key 同理挪去了侧边栏「电源键」——都是快捷操作里已有入口）
-        self.func_screencap.clicked.connect(self.on_screencap)
-        self.func_rec_start.clicked.connect(self.on_rec_start)
-        self.func_rec_stop.clicked.connect(self.on_rec_stop)
+        # func 只剩自定义命令；screencap 与侧边栏截图重复，已删除
         self.gpio_check.clicked.connect(self.on_gpio_check)
         self.gpio_num.returnPressed.connect(self.on_gpio_check)
         # APK & Tools
@@ -609,11 +605,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
     def on_edl(self):
         self._exec_with_result('adb reboot edl', "设备已进入 EDL 模式")
 
-    def on_screencap(self):
-        self._exec_with_result(
-            'adb shell screencap -p /sdcard/screenshot.png',
-            "截图已保存到 /sdcard/screenshot.png")
-
     def on_sc_pull(self):
         local = QFileDialog.getExistingDirectory(self, "选择保存目录")
         if not local:
@@ -634,16 +625,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         else:
             cmd = '"cat /d/gpio"'
         self._exec_with_result(f'adb shell {cmd}', "GPIO 状态获取完成")
-
-    def on_rec_start(self):
-        self._exec_with_result(
-            'adb shell screenrecord /sdcard/demo.mp4 --time-limit 180',
-            "录屏已启动 (最长3分钟)，点击 rec stop 停止")
-
-    def on_rec_stop(self):
-        self._exec_with_result(
-            'adb shell pkill -SIGINT screenrecord',
-            "录屏已停止，文件: /sdcard/demo.mp4")
 
     # === 配置持久化 ===
     #

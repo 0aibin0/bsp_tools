@@ -90,6 +90,8 @@ def main():
     for label in ("remount", "启动参数"):
         check("快捷操作包含「{}」".format(label), label in quick_labels,
               str(quick_labels))
+    check("快捷操作不再保留「抓现场包」", "抓现场包" not in quick_labels,
+          str(quick_labels))
 
     print("\n[1] 日志分析：抓取结果 + 过滤 + 等级着色")
     log = LogAnalyzerSection()
@@ -636,6 +638,11 @@ def main():
         check("ESD 重置按钮已下线", not hasattr(display, "esd_reset"))
         check("Panel 参数查询卡片已下线",
               not hasattr(display, "_build_panel_card"))
+        check("显示调试有录屏开始/停止/导出",
+              hasattr(display, "rec_start_btn")
+              and hasattr(display, "rec_stop_btn")
+              and hasattr(display, "rec_export_btn")
+              and hasattr(display, "rec_status"))
 
         display.read_refresh_rate()
         check("刷新率读取命令", "fps=" in calls[-1][0], str(calls[-1:]))
@@ -1517,6 +1524,10 @@ def main():
     check("命令框回车就是执行（placeholder 不是空话）",
           "回车" in cmd.lineEdit().placeholderText(),
           cmd.lineEdit().placeholderText())
+    check("func 卡只剩自定义命令，没有截图/录屏按钮",
+          not hasattr(shell, "func_screencap")
+          and not hasattr(shell, "func_rec_start")
+          and not hasattr(shell, "func_rec_stop"))
 
     # ---- 多分区烧录：两行选择框 + 命令拼装 + 失败即停 ----
     print("\n[18b] fastboot 多分区烧录（两行选择框）")
@@ -2153,6 +2164,47 @@ def main():
               len(calls) == 2 and all(call[0] == "push" for call in calls),
               str(calls))
 
+        # ---- 性能采样 CSV / 阈值告警 ----
+        perf = window.pages["tools"].sections["perf"]
+        perf.samples = [{
+            "time": "10:00:00", "cpu": 123.4, "mem": 50.0,
+            "temp": 60.0, "bat": 80.0, "fps": 58.0, "df": 40.0,
+        }]
+        rows = perf._csv_rows()
+        check("性能 CSV 表头与数据行正确",
+              rows[0][0] == "时间" and len(rows) == 2
+              and rows[1][1] == "1.23", str(rows))
+        check("性能页有 CSV 导出与阈值告警入口",
+              hasattr(perf, "export_btn") and hasattr(perf, "alert_check"))
+        check("性能阈值可以设置",
+              hasattr(perf, "threshold_btn") and hasattr(perf, "set_thresholds"))
+        original_thresholds = dict(perf.thresholds)
+        perf.alert_check.setChecked(True)
+        perf.set_thresholds({"cpu_load": 2.0, "mem": 99, "temp": 99,
+                             "bat_min": 0, "fps_min": 1, "data": 100})
+        perf._alert_state = {}
+        fired = perf._check_alerts({"cpu": 210.0, "mem": 50.0,
+                                    "temp": 60.0, "bat": 80.0,
+                                    "fps": 60.0, "df": 40.0})
+        check("设置阈值后按新阈值告警",
+              any("CPU" in message for message in fired), str(fired))
+        perf.set_thresholds(original_thresholds)
+        toasts = []
+        original_toast = window.toast
+        window.toast = lambda *args, **kwargs: toasts.append(args[:1])
+        try:
+            perf.alert_check.setChecked(True)
+            perf._alert_state = {}
+            fired = perf._check_alerts({
+                "cpu": 320.0, "mem": 95.0, "temp": 75.0,
+                "bat": 10.0, "fps": 30.0, "df": 95.0,
+            })
+        finally:
+            window.toast = original_toast
+        check("阈值告警能触发 CPU/内存/温度/电量/帧率/Data",
+              len(fired) == 6 and len(toasts) == 6, str(fired))
+        perf.samples = []
+
         # ---- 日志过滤预设 ----
         esd_index = log.filter_preset.findData("esd|esd_check|esd_recover")
         log._apply_filter_preset(esd_index)
@@ -2174,12 +2226,23 @@ def main():
         check("Wi-Fi 成功判定看输出",
               tools_wifi.wifi_connected("connected to 1.2.3.4:5555")
               and not tools_wifi.wifi_connected("failed to connect"))
+        check("Wi-Fi 自动发现优先 wlan.src",
+              tools_wifi.parse_device_ip(
+                  "default via 192.168.1.1 dev rmnet0 src 10.0.0.2\n"
+                  "default via 192.168.1.1 dev wlan0 src 192.168.1.20\n")
+              == "192.168.1.20")
+        check("Wi-Fi 自动发现兼容 inet 写法",
+              tools_wifi.parse_device_ip(
+                  "2: wlan0: <BROADCAST> \n"
+                  "    inet 192.168.1.21/24 brd 192.168.1.255 scope global wlan0\n")
+              == "192.168.1.21")
+        check("Wi-Fi 自动发现忽略回环",
+              tools_wifi.parse_device_ip("inet 127.0.0.1/8 scope host lo") == "")
         wifi_page = window.pages["tools"].sections["wifi"]
-        check("常用工具有无线调试模块",
-              hasattr(wifi_page, "ip_combo")
-              and hasattr(wifi_page, "connect_btn")
-              and hasattr(wifi_page, "tcpip_btn")
-              and hasattr(wifi_page, "disconnect_btn"))
+        check("无线调试有自动发现/重连入口",
+              hasattr(wifi_page, "discover_btn")
+              and hasattr(wifi_page, "reconnect_btn")
+              and hasattr(wifi_page, "wifi_status"))
         check("无线调试用本页共享的执行结果面板",
               wifi_page.runner is window.pages["tools"].runner)
         wifi_page._remember("10.0.0.9")

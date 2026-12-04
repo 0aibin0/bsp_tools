@@ -4,12 +4,46 @@
 IP 历史存在本机数据文件的 config 段里，下次直接下拉选择。
 """
 
+import re
+
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QComboBox,
                              QLabel, QMessageBox)
 
 import app_config
+import theme
 import ui_widgets as W
 from command_runner import CommandRunner
+
+
+_IPV4 = r"(\d{1,3}(?:\.\d{1,3}){3})"
+
+
+def parse_device_ip(output):
+    """从 `ip route` / `ip addr` 输出里找设备局域网 IP。
+
+    优先 wlan 行；没有 wlan 时再接受任意 `src/inet`。忽略回环地址。
+    """
+    text = output or ""
+    lines = text.splitlines()
+    candidates = []
+    for line in lines:
+        if "wlan" in line.lower():
+            candidates.append(line)
+    candidates.extend(line for line in lines if line not in candidates)
+
+    for line in candidates:
+        match = re.search(r"\bsrc\s+" + _IPV4, line)
+        if match:
+            ip = match.group(1)
+            if not ip.startswith("127."):
+                return ip
+    for line in candidates:
+        match = re.search(r"\binet\s+" + _IPV4, line)
+        if match:
+            ip = match.group(1)
+            if not ip.startswith("127."):
+                return ip
+    return ""
 
 
 def wifi_address(text, port=5555):
@@ -105,6 +139,28 @@ class WifiSection(QWidget):
             "adb disconnect <IP>:5555；IP 留空则断开全部无线设备")
         self.disconnect_btn.clicked.connect(self.on_disconnect)
         row.addWidget(self.disconnect_btn)
+
+        row2 = card.add_row()
+        row2.setSpacing(6)
+        self.discover_btn = W.soft_button("读取设备 IP", "refresh", card)
+        self.discover_btn.setToolTip(
+            "通过 `ip route` / `ip addr show wlan0` 自动读取设备局域网 IP；"
+            "设备需先用 USB 连接")
+        self.discover_btn.clicked.connect(lambda: self.discover_ip(False))
+        row2.addWidget(self.discover_btn)
+
+        self.reconnect_btn = W.soft_button("一键重连", "activity", card)
+        self.reconnect_btn.setToolTip(
+            "有已知 IP 就直接重连；没有就先读设备 IP 再连接")
+        self.reconnect_btn.clicked.connect(self.reconnect)
+        row2.addWidget(self.reconnect_btn)
+
+        self.wifi_status = QLabel("", card)
+        self.wifi_status.setStyleSheet(
+            "color: {}; font-size: 12px; background: transparent;".format(
+                theme.TEXT_FAINT))
+        row2.addWidget(self.wifi_status)
+        row2.addStretch()
         return card
 
     # ---------- 历史 ----------
@@ -142,8 +198,47 @@ class WifiSection(QWidget):
 
     # ---------- 操作 ----------
 
+    def discover_ip(self, then_connect=False):
+        """读取设备局域网 IP；then_connect 时读成功后直接连接。"""
+        self.wifi_status.setText("正在读取设备 IP…")
+
+        def on_result(_code, output):
+            ip = parse_device_ip(output)
+            if not ip:
+                self.wifi_status.setText(
+                    "没读到设备 IP：确认 USB 已连接且设备已连上 Wi-Fi")
+                if then_connect:
+                    QMessageBox.information(
+                        self, "未找到 IP",
+                        "没有从设备读到局域网 IP；请确认设备已连 Wi-Fi，"
+                        "或手动填写 IP。")
+                return
+            self.ip_combo.setCurrentText(ip)
+            self.wifi_status.setText("设备 IP：{}".format(ip))
+            if then_connect:
+                self.on_connect()
+
+        self.runner.run("ip route; ip addr show wlan0",
+                        "读取设备 IP", on_result=on_result)
+
+    def reconnect(self):
+        """一键重连：优先用当前/历史 IP；没有就先读设备 IP。"""
+        host = self.ip_combo.currentText().strip()
+        if not host and self.ip_combo.count():
+            host = self.ip_combo.itemText(0).strip()
+            if host:
+                self.ip_combo.setCurrentText(host)
+        if host:
+            return self.on_connect()
+        self.discover_ip(then_connect=True)
+        return None
+
     def on_tcpip(self):
-        self.runner.run("adb tcpip 5555", "开启 5555")
+        def on_result(code, _output):
+            if code == 0:
+                self.wifi_status.setText("已开启 5555，正在读取设备 IP…")
+                self.discover_ip(False)
+        self.runner.run("adb tcpip 5555", "开启 5555", on_result=on_result)
 
     def on_connect(self):
         host = wifi_address(self.ip_combo.currentText())
@@ -156,6 +251,9 @@ class WifiSection(QWidget):
         def on_result(code, output):
             if code == 0 and wifi_connected(output):
                 self._remember(host)
+                self.wifi_status.setText("已连接 {}".format(host))
+            else:
+                self.wifi_status.setText("连接失败，查看右侧执行结果")
 
         self.runner.run("adb connect {}".format(host),
                         "连接 {}".format(host), on_result=on_result)
@@ -164,5 +262,6 @@ class WifiSection(QWidget):
     def on_disconnect(self):
         host = wifi_address(self.ip_combo.currentText())
         command = "adb disconnect {}".format(host) if host else "adb disconnect"
+        self.wifi_status.setText("已断开 {}".format(host or "全部无线设备"))
         self.runner.run(command, "断开 {}".format(host or "全部无线设备"))
         return host

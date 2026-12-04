@@ -639,7 +639,6 @@ class MainWindow(QMainWindow):
 
         self.nav.add_quick_actions("快捷操作", [
             ("devices", "列出设备", "terminal"),
-            ("sitepack", "抓现场包", "package"),
             ("root", "获取 root", "refresh"),
             ("remount", "remount", "upload"),
             ("debugfs", "挂载 debugfs", "folder"),
@@ -657,11 +656,6 @@ class MainWindow(QMainWindow):
         if key == "screencap":
             self.nav.select("shell")
             shell_page.on_sc_pull()
-            return
-        if key == "sitepack":
-            # 抓现场包是「出问题了赶紧留证据」，不给它埋进二级导航里
-            self.nav.select("tools")
-            self._ensure_page("tools").show_section("sitepack")
             return
         command, label = {
             "devices": ("adb devices", "列出设备"),
@@ -998,7 +992,14 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.42 (2026-12-04, 当前)\n"
+                       "v3.2.43 (2026-12-04, 当前)\n"
+                       "  - 无线调试：自动读取设备 IP（ip route / ip addr），新增一键重连。\n"
+                       "  - 性能监控：新增 CSV 导出；阈值告警支持在「阈值设置…」里\n"
+                       "    修改 CPU / 内存 / 温度 / 电量 / 帧率 / Data 六项阈值。\n"
+                       "  - 快捷入口整理：侧边栏删除「抓现场包」；Shell Tools 的 func\n"
+                       "    只保留自定义命令，screencap 删除，录屏移到显示调试并增加导出。\n"
+                       "  - selftest 388 → 399 项。\n\n"
+                       "v3.2.42 (2026-12-04)\n"
                        "  - 时序 / 带宽计算卡片行顺序调整：屏体档案第一行、\n"
                        "    屏幕 DPI 第二行、分辨率/刷新率第三行，porch 行保持第四行。\n"
                        "  - selftest 387 → 388 项。\n\n"
@@ -1602,12 +1603,12 @@ class MainWindow(QMainWindow):
             '【常用工具】10 个模块，命令输出显示在右侧面板（不会跳页）',
             '  日志分析   - 抓取 logcat/dmesg/ylog，过滤/高亮、错误聚类摘要、自定义预设、导出',
             '  设备信息   - 设备型号 / 系统 / 屏幕 / 温度 / 电量，可导出报告',
-            '  显示调试   - 背光、分辨率、刷新率、时序/带宽计算（含 DPI 分频）、屏幕 DPI、屏体档案',
+            '  显示调试   - 背光、分辨率、刷新率、时序/带宽计算（含 DPI 分频）、屏幕 DPI、屏体档案、录屏/导出',
             '  现场包     - 一键抓全现场证据并打包 zip（可对每台设备各抓一份）',
             '  触摸调试   - 点击/滑动/按键注入、触摸可视化、getevent 抓取、事件录制/回放',
             '  系统调试   - 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启到 bootloader',
-            '  无线调试   - ADB over Wi-Fi：tcpip / connect / disconnect，IP 历史',
-            '  性能监控   - CPU/内存/温度/帧率采样、趋势曲线与采样记录',
+            '  无线调试   - ADB over Wi-Fi：tcpip / connect / disconnect、自动读 IP、一键重连',
+            '  性能监控   - CPU/内存/温度/帧率采样、趋势曲线、CSV 导出、阈值告警',
             '  文件管理   - 浏览设备目录、批量上传/下载、拖拽上传、路径书签',
             '  命令收藏   - 常用命令增删改查，双击直接执行',
             '',
@@ -1616,15 +1617,15 @@ class MainWindow(QMainWindow):
             '  Download Mode - UNISOC autodloader、QCOM EDL',
             '  Debug      - 自定义命令、density/dpi、printk 读写',
             '  fastboot   - 分区烧录（erase + flash）、bootloader / reboot',
-            '  func       - 截图、录屏开始·停止（电源键已挪到左侧「快捷操作」）',
+            '  func       - 只保留自定义命令（截图/录屏已移走）',
             '  GPIO       - 查询 GPIO 状态（留空查全部）',
             '  ylog / APK - 导出日志、安装 APK、投屏',
             '',
             '  注：侧边栏「快捷操作」是这些命令的常驻入口——',
             '      adb devices / root / remount / debugfs / reboot / cmdline、截图并保存',
             '      都在那儿，页面上不再重复放按钮；背光在常用工具页的「显示调试」里。',
-            '      func 的 pull（截图+拉取）与系统调试的「重启设备 / 挂载 debugfs」',
-            '      同理下线：侧边栏已有同一入口，不再重复。',
+            '      func 现在只保留自定义命令；截图/录屏都已挪到更合适的入口，',
+            '      页面不再重复。',
             '      Debug 的 push/pull 也下线了——「文件管理」是超集（浏览 + 上传 +',
             '      下载 + 删除 + 路径书签），文件传输统一走那边。',
             '',
@@ -1662,9 +1663,9 @@ class MainWindow(QMainWindow):
             "数据文件：{}（设置 / 命令收藏 / 路径书签都在这一个文件里，{}\n"
             "          命令收藏与 Ctrl+K 命令面板共用它）\n\n"
             "常用工具：日志分析 | 设备信息 | 显示调试 | 现场包 | 触摸调试 |\n"
-            "          系统调试 | 性能监控 | 文件管理 | 命令收藏\n"
+            "          系统调试 | 无线调试 | 性能监控 | 文件管理 | 命令收藏\n"
             "Shell 工具：fastboot 控制 | 自定义命令 | density | printk |\n"
-            "            烧录 | 截图录屏 | ylog | APK | 投屏\n"
+            "            烧录 | ylog | APK | 投屏\n"
             "转换工具：Initcode 构建（双向） | LK↔Kernel 互转 | LK→BAT{}".format(
                 "{} - BSP-LCM 调试工具集".format(theme.APP_NAME),
                 theme.APP_VERSION, theme.APP_AUTHOR,

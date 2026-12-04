@@ -66,7 +66,6 @@ names = [
     ("flash_img_path", "镜像路径"),
     ("flash_browse", "浏览按钮"),
     ("gpio_num", "GPIO 编号"),
-    ("func_screencap", "screencap 按钮"),
     ("ylogpath", "ylog 路径"),
     ("ylogpath_2", "Project"),
     ("ylogpath_3", "Sub-Name"),

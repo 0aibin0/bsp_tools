@@ -13,7 +13,7 @@ python mainwindow.py
 | 页面 | 说明 |
 | --- | --- |
 | 常用工具 | 10 个模块，见下表 |
-| Shell Tools | fastboot 烧录、func 功能键 + **自定义命令框（整宽，长命令一眼看全）**、Debug 的 density/printk、GPIO、Download Mode、ylog、APK、投屏（adb 类命令都在侧边栏「快捷操作」和 Ctrl+K 命令面板里，页面不再重复摆一份） |
+| Shell Tools | fastboot 烧录、自定义命令框（整宽，长命令一眼看全）、Debug 的 density/printk、GPIO、Download Mode、ylog、APK、投屏（adb 类命令都在侧边栏「快捷操作」和 Ctrl+K 命令面板里，页面不再重复摆一份） |
 | Initcode Builder | 6 种输入格式（WriteAddr / Write(Command) / Rxx / GEN_WR / **mipi.write** / **REGS.WRITE**）↔ initcode 字节序列（正反向） |
 | Initcode 格式转换 | 一页多个方向（顶部单选切换）：LK → Kernel / Kernel → LK / LK → BAT / UNISOC → QCOM |
 
@@ -26,12 +26,12 @@ python mainwindow.py
 | --- | --- |
 | 日志分析 | logcat/dmesg 流式抓取（含 dmesg -w 实时）、关键字与正则过滤、只看错误、**关键字高亮**、**错误聚类摘要**、自定义过滤预设、导出 |
 | 设备信息 | 型号/系统/屏幕/温度/电量看板，导出 Markdown 报告 |
-| 显示调试 | 背光（「设置」走框架 settings，「写节点」直写 sysfs；节点按 panel0-backlight → sprd_backlight 顺序试）、分辨率、刷新率、**时序/带宽计算**（需求 pclk、T820 DPI 整数分频、实际帧率、每 lane 需求速率含 0.9 效率、D-PHY 上限判定）、**屏体档案** |
+| 显示调试 | 背光（「设置」走框架 settings，「写节点」直写 sysfs；节点按 panel0-backlight → sprd_backlight 顺序试）、分辨率、刷新率、**时序/带宽计算**（需求 pclk、T820 DPI 整数分频、实际帧率、每 lane 需求速率含 0.9 效率、D-PHY 上限判定）、**屏体档案**、**录屏/导出** |
 | 现场包 | 一键抓 18 项现场证据（属性/dmesg/logcat/dumpsys/中断/显示节点…）打包 zip，可对每台在线设备各抓一份 |
 | 触摸调试 | 点击/滑动/按键注入、触摸可视化开关（划线界面/指针位置）、getevent 抓取、触摸事件录制/回放 |
 | 系统调试 | 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启 |
-| 无线调试 | ADB over Wi-Fi：`tcpip 5555` / `connect` / `disconnect`，IP 历史 |
-| 性能监控 | CPU/内存/温度/帧率采样、趋势曲线、采样记录 |
+| 无线调试 | ADB over Wi-Fi：`tcpip 5555` / `connect` / `disconnect`，自动读取设备 IP、一键重连、IP 历史 |
+| 性能监控 | CPU/内存/温度/帧率采样、趋势曲线、采样记录、CSV 导出、阈值告警 |
 | 文件管理 | 设备目录浏览、上传下载删除、路径书签、多选批量上传/下载 + 拖拽上传 |
 | 命令收藏 | 常用命令增删改查、分组搜索、双击执行 |
 
@@ -44,7 +44,7 @@ python mainwindow.py
 **「侧边栏有 = 页面上就是重复入口」**：这是本项目一贯的取舍原则。侧边栏
 「快捷操作」是常驻入口，凡是在那儿有的命令，页面上都不再重复放一份按钮——
 `adb devices / root / remount / debugfs / reboot / cmdline`、「截图并保存」与
-`power-key`（电源键）都已经从 Shell Tools 移到了快捷操作（9 项）。
+`power-key`（电源键）都已经从 Shell Tools 移到了快捷操作（8 项）。
 加新按钮前先看侧边栏有没有。
 
 **布局**：常用工具页是「左侧模块导航 + 中间模块内容 + **右侧执行结果面板**」，
@@ -140,7 +140,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
 .venv\Scripts\python.exe devtools\check_layout.py      # 布局健康检查：多种窗口尺寸下检测重叠/压缩/越界
 .venv\Scripts\python.exe devtools\check_panel_width.py # Shell 240 / 执行结果 250（固定，不随窗口变）
 .venv\Scripts\python.exe devtools\check_wraplabel.py   # 自动换行标签高度是否够（inspect_ui 的盲区）
-.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 388 项（不需要连接设备）
+.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 399 项（不需要连接设备）
 .venv\Scripts\python.exe devtools\check_theme.py       # 浅色/深色令牌完整性与残留检查
 .venv\Scripts\python.exe devtools\check_timing.py      # 时序/带宽公式 + 文本解析
 .venv\Scripts\python.exe devtools\check_multidevice.py # 多设备 -s 注入（保证不会出现两个 -s）

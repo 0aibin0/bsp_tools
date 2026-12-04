@@ -52,6 +52,14 @@ BINARY_SKIP_PREFIXES = (
     'qt5multimedia', 'qt5websockets', 'qt5webchannel',
     'qt5texttospeech', 'qt5positioning', 'qt5location',
     'd3dcompiler_47', 'qml',
+    # Qt 自带的多语言翻译：界面文案都是自己的中文，不需要这些 .qm
+    'qt_',
+    # 生产环境只用 qwindows；offscreen/minimal/webgl 会白解包几 MB
+    'qminimal', 'qoffscreen', 'qwebgl',
+    # 只用到 PNG/ICO；JPEG/GIF/TIFF/WebP/SVG 等图片插件不需要
+    'qgif', 'qicns', 'qjpeg', 'qsvg', 'qtga', 'qtiff', 'qwbmp', 'qwebp',
+    # 用不到的 Qt 插件
+    'qgenericbearer', 'qtuiotouchplugin', 'qxdgdesktopportal',
 )
 
 

@@ -406,6 +406,17 @@ def main():
     check("环境自检：未授权提示点「允许」", "允许" in advice, advice)
     settings.deleteLater()
 
+    from tools_page import CommonToolsPage
+    fresh = CommonToolsPage()
+    check("常用工具页打开时不预建所有模块",
+          len(fresh.sections.values()) == 0,
+          str(len(fresh.sections.values())))
+    fresh.show_section("wifi")
+    check("切到模块时才创建该模块",
+          len(fresh.sections.values()) == 1 and "wifi" in fresh.sections,
+          str(list(fresh.sections.values())))
+    fresh.deleteLater()
+
     check("pages.values() 返回真实页面（不是占位）",
           all(type(p).__name__ != "QWidget" for p in window.pages.values()),
           str([type(p).__name__ for p in window.pages.values()]))

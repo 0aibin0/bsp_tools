@@ -35,7 +35,10 @@ from tools_sitepack import SitePackSection
 # 按 func-list.md 的标记，异常守护（guard）与电池调试（battery）两个模块已下线：
 # 前者 ESD 不做、其余规则与日志分析/现场包重叠；后者本阶段用不到。
 # 代码文件仍留在仓库里（tools_guard.py / tools_battery.py），要恢复只需把
-# 对应行加回 SECTIONS 与下面的 _inject_runner 名单。
+# 对应行加回 SECTIONS，并把需要的模块加进 CommonToolsPage._runner_keys。
+#
+# 性能约定：SECTIONS 只是工厂注册表，模块在第一次 show_section/访问时才构造；
+# 不要把 section_class(self) 放到 _build_ui / __init__ 里。
 SECTIONS = [
     ("log", "日志分析", "search", LogAnalyzerSection),
     ("device", "设备信息", "phone", DeviceInfoSection),
@@ -53,7 +56,7 @@ SECTIONS = [
 class _SectionStack(QStackedWidget):
     """QStackedWidget 默认按「所有页面里最高的那个」报尺寸提示。
 
-    本页 9 个模块高度差很大（最高 763，当前页往往只要 691），于是滚动区的
+    本页 10 个模块高度差很大（最高 763，当前页往往只要 691），于是滚动区的
     内容区被最高的那个撑高，切到任何模块都会多出一条纵向滚动条。这里改成
     只按当前页面的最小尺寸提示计算，当前页放得下就不出滚动条；确实放不下
     （窗口被拖得很矮）时，minimumSizeHint 仍然是全页最大值，滚动条照常出现。
@@ -68,21 +71,64 @@ class _SectionStack(QStackedWidget):
         return cur.minimumSizeHint() if cur is not None else super().minimumSizeHint()
 
 
+class _LazySectionMap(dict):
+    """按需创建常用工具模块，避免打开常用工具页时一次建 10 个模块。
+
+    `sections[key]` 语义保持原样；只有真正访问/切到某个模块时才构造它。
+    `items()` 仍会解析全部，供 check_layout / inspect_ui 这类审计脚本使用；
+    `values()` 只返回已经创建的模块，供关闭时停后台任务。
+    """
+
+    def __init__(self, page):
+        super(_LazySectionMap, self).__init__()
+        self._page = page
+        self._factories = {}
+
+    def register(self, key, factory):
+        self._factories[key] = factory
+
+    def __getitem__(self, key):
+        if not dict.__contains__(self, key):
+            if key not in self._factories:
+                raise KeyError(key)
+            section = self._factories[key](self._page)
+            section.setObjectName("section_{}".format(key))
+            self._page._prepare_section(key, section)
+            self._page.stack.addWidget(section)
+            dict.__setitem__(self, key, section)
+        return dict.__getitem__(self, key)
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def values(self):
+        return list(dict.values(self))
+
+    def items(self):
+        for key in self._factories:
+            self[key]
+        return dict.items(self)
+
+
 class CommonToolsPage(BaseToolPage):
     """常用工具集合页。"""
 
     def __init__(self, parent=None):
         super(CommonToolsPage, self).__init__(parent)
-        self.sections = {}
+        self.sections = _LazySectionMap(self)
         self._buttons = {}
         self._compact = False
+        # 这些模块内部自带 runner，创建时换成整页共享的执行器
+        self._runner_keys = {"display", "favorites", "touch", "system", "wifi"}
 
         # 全页共享的命令执行器：输出落在右侧面板，页面不跳转
         self.runner = CommandRunner(self, title="执行结果")
         self.runner.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
 
         self._build_ui()
-        self._inject_runner()
 
     # ================= 界面 =================
 
@@ -169,10 +215,7 @@ class CommonToolsPage(BaseToolPage):
 
         self.stack = _SectionStack(inner)
         for key, _label, _icon, section_class in SECTIONS:
-            section = section_class(self)
-            section.setObjectName(f"section_{key}")
-            self.sections[key] = section
-            self.stack.addWidget(section)
+            self.sections.register(key, section_class)
         layout.addWidget(self.stack)
         # 视口尺寸变化（窗口缩放）和内容需求变化（模块运行后长出结果行）都要重算；
         # 手动定尺意味着 QScrollArea 不会再自动帮我们追内容，这两个事件就是触发点
@@ -221,22 +264,15 @@ class CommonToolsPage(BaseToolPage):
 
     # ================= 依赖注入 =================
 
-    def _inject_runner(self):
-        """把共享执行器交给使用即时命令的模块。
-
-        这些模块内部原本自带 CommandRunner（带自己的输出面板），
-        换成共享实例后输出统一落在本页底部面板，模块里不用再放一份。
-        性能监控有自己的采样定时器 + 独立 runner，不在此列。
-        """
-        for key in ("display", "favorites", "touch", "system", "wifi"):
-            section = self.sections.get(key)
-            if section is None:
-                continue
-            old = getattr(section, "runner", None)
-            if isinstance(old, CommandRunner) and old is not self.runner:
-                old.setParent(None)
-                old.deleteLater()
-            section.runner = self.runner
+    def _prepare_section(self, key, section):
+        """模块创建后按需注入共享 runner（只针对需要即时命令的模块）。"""
+        if key not in self._runner_keys:
+            return
+        old = getattr(section, "runner", None)
+        if isinstance(old, CommandRunner) and old is not self.runner:
+            old.setParent(None)
+            old.deleteLater()
+        section.runner = self.runner
 
     # ================= 对外 API =================
 

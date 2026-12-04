@@ -37,9 +37,18 @@ python mainwindow.py
 
 > 按 func-list.md 的标记，**异常守护**与**电池调试**两个模块已下线：
 > 代码文件保留在 `bsp_tools/tools_guard.py`、`bsp_tools/tools_battery.py`，
-> 要恢复只需把对应行加回 `tools_page.SECTIONS` 与 `_inject_runner()` 名单。
+> 要恢复只需把对应行加回 `tools_page.SECTIONS`，需要共享执行器的模块
+> 再加进 `CommonToolsPage._runner_keys`。
 > 显示调试里的 DCS 读写节点、**DCS 包构造**、ESD 重置、Panel 参数查询卡片，
 > 以及触摸调试里的输入设备枚举按钮也一并移除（都是纯查询或按 ESD 需求砍掉的）。
+
+#### 模块创建规则（性能约定）
+
+- 打开常用工具页时**只创建容器和导航**，不创建任何模块；
+- `sections[key]` / `show_section(key)` 第一次访问时才创建对应模块；
+- 共享 `CommandRunner` 在模块创建时由 `_prepare_section()` 注入；
+- `stop_background()` 只遍历已经创建的模块；
+- 新增模块必须保持这个规则，不要把模块构造放进 `__init__` 或页面构建阶段。
 
 **「侧边栏有 = 页面上就是重复入口」**：这是本项目一贯的取舍原则。侧边栏
 「快捷操作」是常驻入口，凡是在那儿有的命令，页面上都不再重复放一份按钮——
@@ -140,7 +149,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
 .venv\Scripts\python.exe devtools\check_layout.py      # 布局健康检查：多种窗口尺寸下检测重叠/压缩/越界
 .venv\Scripts\python.exe devtools\check_panel_width.py # Shell 240 / 执行结果 250（固定，不随窗口变）
 .venv\Scripts\python.exe devtools\check_wraplabel.py   # 自动换行标签高度是否够（inspect_ui 的盲区）
-.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 399 项（不需要连接设备）
+.venv\Scripts\python.exe devtools\selftest.py          # 逻辑自测 401 项（不需要连接设备）
 .venv\Scripts\python.exe devtools\check_theme.py       # 浅色/深色令牌完整性与残留检查
 .venv\Scripts\python.exe devtools\check_timing.py      # 时序/带宽公式 + 文本解析
 .venv\Scripts\python.exe devtools\check_multidevice.py # 多设备 -s 注入（保证不会出现两个 -s）

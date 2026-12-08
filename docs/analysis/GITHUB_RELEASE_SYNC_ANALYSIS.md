@@ -116,3 +116,28 @@ API 侧（匿名，模拟旧客户端不带 token 的请求）：
 - **`Stop-Process -Force` 会留下解包目录** `bsp_tools/dist/_MEIxxxxxx`，要手动删
   （`.gitignore` 里有 `_MEI*`，不会污染 git，但会占空间）。
 - 单实例：杀进程后要等 5~6 秒再启动，否则新进程会自己退出。
+
+## 7. 只推 master、不推 tag 会怎样（2026-12-08 补充）
+
+**结论：应用内「检查更新」不会看到新版本。**
+
+依据 `bsp_tools/update_check.py`（v3.2.46+）：
+
+- 版本只有两个来源：`GET /repos/0aibin0/bsp_tools/releases/latest` 的 `tag_name`，
+  和 `GET /repos/0aibin0/bsp_tools/tags` 的 tag 列表；两者取较大的那个跟本地
+  `APP_VERSION` 比较。
+- `master` 分支上的提交（哪怕改了 `APP_VERSION`、提交了新 exe）**完全不参与**比较。
+
+| 场景 | /releases/latest | /tags 最新 | 应用内表现 |
+| --- | --- | --- | --- |
+| 只推 master（版本号改了、没打 tag） | 旧 tag | 旧 tag | 「已是最新版本」，不更新 |
+| 打了 tag 但没 `git push` tag | 旧 tag | 旧 tag | 同样看不到 |
+| 推 tag 且 CI 建 Release 成功 | 新 tag | 新 tag | 发现新版本 → 下载 Release 附件 |
+| 推 tag 但该提交没带新 exe | 新 tag | 新 tag | 提示有新版，下载到的是旧 exe |
+
+正确姿势：bump → 打包 → commit（含 exe）→ `git tag vX.Y.Z` →
+`git push origin master vX.Y.Z`。注意 `git push origin master` **不会**顺带推 tag，
+要显式写 tag 或 `git push --tags`。
+
+可选防线（未做）：CI 在 master 推送时比对「`APP_VERSION` 是否大于最新 tag」，
+大于就发 warning，用来抓「改了版本号却忘记打 tag」。

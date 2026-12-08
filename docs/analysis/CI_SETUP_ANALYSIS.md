@@ -82,7 +82,7 @@ CI 上字体与本地不同（可能缺中文字体、回退字体更宽），�
 
 ---
 
-## 四、当前状态
+## 四、当前状态 v3.2.20
 
 ```text
 main = 8141864
@@ -100,3 +100,30 @@ tag  v3.2.20 = 722a7ec（发布提交：功能 + exe）
 | `8141864` | 成功/失败都写 `::notice::` 摘要 |
 
 最后一次 CI：`conclusion=success`，注解里能看到 `全部通过（11 项检查）`。
+
+---
+
+## 五、2026-12-08：推 tag 自动建 Release
+
+背景：旧客户端（≤v3.2.45）只认 `/releases/latest`，`git tag` 不会自动建 Release；
+v3.2.41~v3.2.46 因为漏建 Release，旧客户端被卡了 6 个版本（12-08 才补建 v3.2.46）。
+手工建 Release 依赖人记得，必须自动化。
+
+实现：`.github/workflows/release.yml`
+
+- 触发：`push: tags: ['v*']`；另留 `workflow_dispatch`（输入已存在的 tag，用于补建）。
+- 步骤：
+  1. `actions/checkout@v4`，`ref` 用 tag，`fetch-depth: 0`；
+  2. 校验 tag 形如 `vX.Y.Z`，不匹配直接失败；
+  3. 校验 `bsp_tools/dist/DisplayTools.exe` **已在提交里**（发版忘记带 exe 时 job 会红，
+     这是故意的——检查更新就是从这取包）；
+  4. `softprops/action-gh-release@v2`：`tag_name` / `name: DisplayTools <tag>` /
+     `generate_release_notes: true` / `make_latest: true` / `files: dist/DisplayTools.exe`。
+- 权限：`permissions: contents: write`；仓库 Settings → Actions → General 需允许
+  “Read and write permissions”，否则建 Release 会被拒（首次发版前确认一次）。
+
+验证方式：下次发版推 tag 后看 Actions 的 `release` job，再看
+`https://api.github.com/repos/0aibin0/bsp_tools/releases/latest` 是否变成新 tag、
+附件大小是否与仓库里的 exe 一致。
+
+未验证：本机不能预跑 GitHub Actions；第一次真发版时按上面两步核对。

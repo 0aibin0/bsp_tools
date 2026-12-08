@@ -228,6 +228,12 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
 - 版本号只在 [theme.py](bsp_tools/theme.py) 的 `APP_VERSION` 和 git tag 里，**exe 文件名不带版本号**。
 - 发版流程：改 `APP_VERSION` → 跑 `run_checks.bat` → `DisplayTools.spec` 打包 →
   `git rm` 旧 exe、提交新 exe → `git tag vX.Y.Z` → 推分支**和** tag（检查更新靠 tag）。
+- **推 tag 会自动建 GitHub Release**（`.github/workflows/release.yml`）：tag 形如 `vX.Y.Z`
+  时，CI 校验仓库里的 `bsp_tools/dist/DisplayTools.exe` 存在，然后建 Release、挂附件、
+  自动生成 release notes 并标记为 latest。漏建 Release 会让旧客户端看不到新版
+  （旧版只认 `/releases/latest`），所以这一步不要手工替代。
+  仓库 Settings → Actions 需要允许 “Read and write permissions”，否则 job 会因
+  `contents: write` 被拒而失败。
 - 仓库只保留最新一个 exe，出新版先删旧的，避免仓库持续膨胀。
 - 「检查更新」查的顺序：`/releases/latest` → 没有 Release 就退回 tags API 比版本号 →
   下载时优先 Release 附件，没有就从仓库 `bsp_tools/dist` 取提交好的 exe（仓库公开，不需要 token）。

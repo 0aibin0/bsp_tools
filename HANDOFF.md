@@ -45,7 +45,7 @@ bsp_tools/dist/DisplayTools.exe  # 最新 exe，「检查更新」从这里取
    辅助脚本/中间文件进 `_analysis_artifacts/`，不散落根目录。
 4. 界面改动后跑 `run_checks.py`（11 项，含布局检查）才算过。
 5. 发版 = bump `theme.APP_VERSION` → `run_checks` → PyInstaller →
-   commit（含 exe）→ tag → push → **建 GitHub Release** → 更新桌面副本 → 等 CI。
+   commit（含 exe）→ tag → push → **CI 自动建 Release** → 更新桌面副本 → 等 CI。
    用户没说「发版」时不要 commit/push/版本号。
 
 ---
@@ -163,8 +163,11 @@ Set-Location bsp_tools
 #    回到仓库根 commit（必须包含 dist/DisplayTools.exe）
 #    git tag vX.Y.Z
 #    git push origin master vX.Y.Z
-#    ★ 建 GitHub Release：https://github.com/0aibin0/bsp_tools/releases/new?tag=vX.Y.Z
-#       标题 DisplayTools vX.Y.Z；勾 Latest；附件上传 bsp_tools/dist/DisplayTools.exe
+#    ★ 推 tag 后 CI 自动建 Release（.github/workflows/release.yml）：
+#       校验 dist/DisplayTools.exe 已提交 → 建 Release → 挂附件 → 自动 notes → latest
+#    手工兜底（CI 不可用时）：
+#       https://github.com/0aibin0/bsp_tools/releases/new?tag=vX.Y.Z
+#       标题 DisplayTools vX.Y.Z；勾 Latest；附件 bsp_tools/dist/DisplayTools.exe
 #    覆盖 D:\Desktop\shell_tools\DisplayTools.exe
 #    等 CI（约 60s）：
 #    api.github.com/repos/0aibin0/bsp_tools/commits/master/check-runs
@@ -267,7 +270,8 @@ Set-Location bsp_tools
 3. 跑一遍 `run_checks.py`，确认 11 项 / 402 项全过。
 4. 用户说改功能时，先看 `docs/analysis/` 有没有同名分析，避免重复实现。
 5. 新增常用工具模块时遵守「按需创建」规则，并在 selftest 加“不预建”断言。
-6. 用户说「发版」再 bump 版本/commit/tag/push；**发版必须建 GitHub Release**。
+6. 用户说「发版」再 bump 版本/commit/tag/push；推 tag 后 **CI 会自动建 Release**
+   （`.github/workflows/release.yml`），漏建 Release 会让旧客户端看不到新版。
 
 ---
 

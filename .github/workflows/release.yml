@@ -1,0 +1,65 @@
+name: release
+
+# 推 tag 时自动建 GitHub Release，附件用仓库里提交好的单文件 exe。
+#
+# 为什么必须有它：旧客户端（≤v3.2.45）只认 /releases/latest，给 tag 不会自动建
+# Release；手动建漏一次就会卡住所有旧客户端（v3.2.41~v3.2.46 就是这么丢的，
+# 直到 2026-12-08 才补上 v3.2.46 的 Release）。
+# 现在发版流程是：bump 版本 → 打包 → commit（含 exe）→ tag → push，本工作流自动
+# 建 Release；手动建只作为兜底。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '已存在的 tag（例如 v3.2.47）'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 手动触发时按输入的 tag 取代码，tag 推送时用当前 ref
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: 确认 tag 形如 vX.Y.Z
+        shell: bash
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag '$tag' 不是 vX.Y.Z 格式，拒绝建 Release"
+            exit 1
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
+      # 发版 commit 必须包含新的 exe，否则检查更新拿到的还是旧版。
+      - name: 确认 exe 已提交
+        shell: bash
+        run: |
+          f=bsp_tools/dist/DisplayTools.exe
+          if [ ! -f "$f" ]; then
+            echo "::error::$f 不存在：发版 commit 必须带上打包好的 exe"
+            exit 1
+          fi
+          ls -lh "$f"
+          sha256sum "$f"
+
+      - name: 建 Release 并上传 exe
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: DisplayTools ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          make_latest: true
+          files: bsp_tools/dist/DisplayTools.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

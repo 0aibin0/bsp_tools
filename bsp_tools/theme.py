@@ -1163,12 +1163,21 @@ def _draw_calc(p, r):
             p.drawPoint(int(x), int(y))
 
 
+def _draw_copy(p, r):
+    """复制：两张错开的纸。"""
+    w, h = r.width() * 0.50, r.height() * 0.56
+    x0, y0 = r.left() + 1.8, r.top() + 1.6
+    p.drawRect(int(x0 + w * 0.64), int(y0), int(w), int(h))
+    p.drawRect(int(x0), int(y0 + h * 0.58), int(w), int(h))
+
+
 ICONS = {
     "terminal": _draw_terminal,
     "code": _draw_code,
     "arrow_right": _draw_arrow_right,
     "arrow_left": _draw_arrow_left,
     "file": _draw_file,
+    "copy": _draw_copy,
     "bat": _draw_bat,
     "grid": _draw_grid,
     "search": _draw_search,

@@ -193,6 +193,11 @@ class LogAnalyzerSection(QWidget):
         self.export_btn.setToolTip("把当前视图内容导出为文本文件")
         row.addWidget(self.export_btn)
 
+        self.copy_btn = W.soft_button("复制", "copy", bar)
+        self.copy_btn.clicked.connect(self.copy_all)
+        self.copy_btn.setToolTip("把日志框里的全部内容复制到剪贴板")
+        row.addWidget(self.copy_btn)
+
         self.summary_btn = W.soft_button("错误摘要", "search", bar)
         self.summary_btn.setToolTip("把错误/致命日志按 tag 和消息聚类，快速看刷屏来源")
         self.summary_btn.clicked.connect(self.show_error_summary)
@@ -598,8 +603,11 @@ class LogAnalyzerSection(QWidget):
 
     def copy_all(self):
         text = self.view.toPlainText()
-        if text.strip():
-            QApplication.clipboard().setText(text)
+        if not text.strip():
+            self._notify("日志框还没有内容", "warning")
+            return
+        QApplication.clipboard().setText(text)
+        self._notify("已复制日志内容到剪贴板", "success")
 
     def stop(self):
         if self._running:

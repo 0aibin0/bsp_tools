@@ -131,10 +131,12 @@ from tools_page import CommonToolsPage
 
 # 页面注册表：key -> (标题, 副标题, 构造类, 侧边栏分组, 图标)
 PAGE_DEFS = [
+    # 用户要求：Shell Tools 在第一行，常用工具在第二行（同属「常用」分组，
+    # 原来的「调试工具」分组因此并入「常用」）。
+    ("shell", "Shell Tools", "adb / fastboot 设备控制与调试",
+     ShellToolsPage, "常用", "terminal"),
     ("tools", "常用工具", "日志 · 设备 · 显示 · 现场包 · 触摸 · 系统 · 性能 · 文件 · 收藏",
      CommonToolsPage, "常用", "grid"),
-    ("shell", "Shell Tools", "adb / fastboot 设备控制与调试",
-     ShellToolsPage, "调试工具", "terminal"),
     ("initcode", "Initcode Builder", "把寄存器读写描述转换成 initcode",
      InitcodeBuilderPage, "转换工具", "code"),
     # LK→Kernel / Kernel→LK / LK→BAT 合并成一页：三者界面结构完全相同，
@@ -772,10 +774,10 @@ class MainWindow(QMainWindow):
 
     def _build_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+K"), self, self.show_command_palette)
-        QShortcut(QKeySequence("Ctrl+1"), self, lambda: self.nav.select("tools"))
-        QShortcut(QKeySequence("Ctrl+2"), self, lambda: self.nav.select("shell"))
-        QShortcut(QKeySequence("Ctrl+3"), self, lambda: self.nav.select("initcode"))
-        QShortcut(QKeySequence("Ctrl+4"), self, lambda: self.nav.select("transform"))
+        # 快捷键跟随侧边栏顺序：Ctrl+1 永远是第一行，避免改顺序后对不上
+        for index, (key, *_) in enumerate(PAGE_DEFS, start=1):
+            QShortcut(QKeySequence("Ctrl+%d" % index), self,
+                      lambda k=key: self.nav.select(k))
 
     def _start_clock(self):
         self.timer = QTimer(self)

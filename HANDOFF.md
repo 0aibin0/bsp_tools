@@ -15,7 +15,7 @@ fastboot 烧录、无线 ADB、性能监控等）。
 | --- | --- |
 | 仓库根 | `D:\00_project\99_AIBIN\python\bsp_tools\bsp_tools` |
 | 远端 | `git@github.com:0aibin0/bsp_tools.git`，分支 **master**（`main` 已删，CI 只跑 master） |
-| 当前版本 | **v3.2.46**（tag `v3.2.46`，HEAD `f2106b8`） |
+| 当前版本 | **v3.2.47**（tag `v3.2.47`） |
 | 应用入口 | `bsp_tools/mainwindow.py`（在 `bsp_tools/` 子目录，**不在仓库根**） |
 | 打包 spec | `bsp_tools/DisplayTools.spec` → `bsp_tools/dist/DisplayTools.exe`（**文件名永不带版本号**） |
 | 本机数据 | `DisplayTools.json`（exe/源码同目录；config / commands / path_bookmarks 等段，运行时生成、不入库） |
@@ -64,7 +64,8 @@ bsp_tools/dist/DisplayTools.exe  # 最新 exe，「检查更新」从这里取
 `v3.2.43` 无线调试自动 IP / 一键重连、性能 CSV + 可配置阈值、录屏移到显示调试 →
 `v3.2.44` 常用工具页模块按需创建（打开页不再一次建 10 个模块）→
 `v3.2.45` 单文件包裁剪未用 Qt 组件（25.1MB → 23.0MB）→
-`v3.2.46` 修「检查更新」被旧 Release 压住。
+`v3.2.46` 修「检查更新」被旧 Release 压住 →
+`v3.2.47` 侧边栏 Shell Tools 提到第一行、日志分析加「复制」、CI 推 tag 自动建 Release。
 
 ### 测试基线（2026-12-08 实测全绿）
 
@@ -107,12 +108,12 @@ bsp_tools/dist/DisplayTools.exe  # 最新 exe，「检查更新」从这里取
 
 ## 3. 当前状态 / 最重要的注意事项
 
-**无阻塞，没有进行中的任务。** HEAD = `f2106b8` = tag `v3.2.46` = `origin/master`，
-本次整理提交后工作区干净。
+**无阻塞，没有进行中的任务。** 工作区干净，HEAD = tag `v3.2.47` = `origin/master`。
 
-- **GitHub Release 必须继续跟着发版走**（重要）：v3.2.46 已是最新 Release，
-  ≤v3.2.45 的客户端只会看 `/releases/latest`；以后再发版**必须**同时建 Release，
-  否则又会出现「旧客户端看不到新版」。v3.2.46+ 客户端自带 tags 兜底，不会卡死。
+- **GitHub Release 跟着发版自动走**（重要）：从 v3.2.47 起 `.github/workflows/release.yml`
+  在推 `vX.Y.Z` tag 时自动建 Release 并挂 `dist/DisplayTools.exe`。
+  ≤v3.2.45 的客户端只认 `/releases/latest`，所以**必须推 tag**（只推 master 不会建 Release）；
+  手工建只作为 CI 不可用时的兜底。
 - **代理（本机）**：用户级 `HTTP_PROXY/HTTPS_PROXY/ALL_PROXY` = `http://10.71.252.38:3128`
   （2026-12-05 从 `10.71.251.52` 换过来），`~/.dsh/net-proxy.json` 同值。
   直连 `api.deepseek.com` / `opencode.ai` 不通，更新/下载都依赖这个代理。

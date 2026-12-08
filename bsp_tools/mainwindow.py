@@ -994,7 +994,13 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.46 (2026-12-04, 当前)\n"
+                       "v3.2.47 (2026-12-08, 当前)\n"
+                       "  - 侧边栏顺序调整：Shell Tools 移到第一行、常用工具第二行；\n"
+                       "    Ctrl+1~4 改为跟随侧边栏顺序，不再写死。\n"
+                       "  - 日志分析新增「复制」按钮：把日志框当前内容（已过过滤）\n"
+                       "    复制到剪贴板，空内容时给出提示。\n"
+                       "  - CI：推 tag 自动建 GitHub Release 并挂 exe 附件。\n\n"
+                       "v3.2.46 (2026-12-04)\n"
                        "  - 修「检查更新」被旧 Release 压住：/releases/latest 仍返回\n"
                        "    旧版（v3.2.40）时，再查 tags 取较新的版本号；tags 更新时\n"
                        "    从仓库 bsp_tools/dist 取 exe。\n"

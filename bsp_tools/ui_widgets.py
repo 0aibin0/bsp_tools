@@ -1,10 +1,22 @@
 """常用页面的可复用 UI 组件：卡片、统计格、表单行等。"""
 
 from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QFrame, QVBoxLayout, QHBoxLayout, QLabel,
-                             QPushButton, QWidget, QSizePolicy, QScrollArea)
+                             QPushButton, QWidget, QSizePolicy, QScrollArea,
+                             QGraphicsDropShadowEffect)
 
 import theme
+
+
+def soft_shadow(widget, blur=20, dy=2, alpha=30):
+    """给卡片加一层很淡的外阴影：不靠图片资源，150% 缩放下也不糊。"""
+    effect = QGraphicsDropShadowEffect(widget)
+    effect.setBlurRadius(blur)
+    effect.setOffset(0, dy)
+    effect.setColor(QColor(16, 24, 40, alpha))
+    widget.setGraphicsEffect(effect)
+    return effect
 
 
 class Card(QFrame):
@@ -13,6 +25,7 @@ class Card(QFrame):
     def __init__(self, title=None, parent=None):
         super().__init__(parent)
         self.setObjectName("card")
+        soft_shadow(self)
         self.body = QVBoxLayout(self)
         self.body.setContentsMargins(14, 12, 14, 12)
         self.body.setSpacing(9)
@@ -23,6 +36,11 @@ class Card(QFrame):
             self.header = QHBoxLayout()
             self.header.setContentsMargins(0, 0, 0, 0)
             self.header.setSpacing(8)
+            # 标题左侧一道 3px 的强调条：卡片再多也能一眼分出层级
+            accent = QFrame(self)
+            accent.setObjectName("cardAccent")
+            accent.setFixedSize(3, 14)
+            self.header.addWidget(accent)
             self.title_label = QLabel(title, self)
             self.title_label.setStyleSheet(
                 "color: %s; font-size: 13px; font-weight: 600;"
@@ -95,11 +113,12 @@ class StatCard(QFrame):
     def __init__(self, label, value="--", unit="", parent=None):
         super().__init__(parent)
         self.setObjectName("statCard")
+        soft_shadow(self, blur=16, dy=1, alpha=24)
         self.setMinimumWidth(116)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(1)
 
         self.value_label = ElidedLabel(value, self)

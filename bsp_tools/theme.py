@@ -161,7 +161,7 @@ def current_mode():
 
 # 版本信息
 APP_NAME = "DisplayTools"
-APP_VERSION = "v3.2.47"
+APP_VERSION = "v3.2.48"
 APP_AUTHOR = "a1bin"
 
 # ===== 尺寸 =====
@@ -258,6 +258,355 @@ def _chevron_file(color, size=10):
     return result
 
 
+def _redesign_css():
+    """UI 重构层样式：每次按当前主题令牌生成（深色模式也跟着变）。"""
+    return f"""
+/* =====================================================================
+   UI 重构层：追加在原样式表之后，用同样的选择器覆盖视觉属性。
+   原则：不改变控件结构、不改变尺寸基准，只改颜色/圆角/留白/状态反馈，
+   保证 10 个模块一次换皮全部生效，且密度不变（840px 仍能一屏放下）。
+   ===================================================================== */
+
+/* ---- 基础 ---- */
+QWidget {{
+    font-size: 13px;
+    color: {TEXT};
+}}
+QMainWindow, QDialog {{
+    background: {BG};
+}}
+
+/* ---- 侧边栏 ---- */
+QWidget#sidebar {{
+    background: {SIDEBAR_BG};
+}}
+QLabel#brandTitle {{
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+}}
+QLabel#brandSub {{
+    color: #7f8fac;
+    font-size: 10px;
+}}
+QLabel#navSection {{
+    color: #64748f;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 10px 8px 4px 8px;
+}}
+QPushButton#navButton {{
+    background: transparent;
+    color: {SIDEBAR_TEXT};
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 8px 10px;
+    text-align: left;
+    font-size: 13px;
+}}
+QPushButton#navButton:hover {{
+    background: #16203a;
+    color: #eaf0ff;
+}}
+QPushButton#navButton:checked {{
+    background: #1b2742;
+    color: #ffffff;
+    border: 1px solid #2a3a5e;
+    border-left: 3px solid {PRIMARY};
+    font-weight: 600;
+}}
+QPushButton#navButton:checked:hover {{
+    background: #1f2d4b;
+}}
+QPushButton#quickAction {{
+    background: transparent;
+    color: #93a3bf;
+    border: 1px solid #1d2a44;
+    border-radius: 8px;
+    padding: 5px 9px;
+    text-align: left;
+    font-size: 12px;
+}}
+QPushButton#quickAction:hover {{
+    background: #1a243c;
+    border-color: #2c3c60;
+    color: #ffffff;
+}}
+QPushButton#quickAction:pressed {{
+    background: #223050;
+}}
+QLabel#sidebarFooter {{
+    color: #4b5a76;
+    font-size: 10px;
+}}
+QFrame#sidebarSep {{
+    background: #1d2842;
+    max-height: 1px;
+    border: none;
+}}
+
+/* ---- 顶部标题栏 ---- */
+QWidget#headerBar {{
+    background: {SURFACE};
+    border-bottom: 1px solid {BORDER};
+}}
+QLabel#pageTitle {{
+    font-size: 18px;
+    font-weight: 700;
+    color: {TEXT};
+}}
+QLabel#pageSubtitle {{
+    font-size: 11px;
+    color: {TEXT_MUTED};
+}}
+
+/* ---- 卡片 ---- */
+QFrame#card {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 14px;
+}}
+QFrame#cardAccent {{
+    background: {PRIMARY};
+    border: none;
+    border-radius: 2px;
+}}
+QFrame#statCard {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 12px;
+}}
+QFrame#hline {{
+    background: {SURFACE_ALT};
+    max-height: 1px;
+    border: none;
+}}
+
+/* ---- 按钮 ---- */
+QPushButton {{
+    background: {SURFACE};
+    color: {TEXT};
+    border: 1px solid {BORDER_STRONG};
+    border-radius: 8px;
+    padding: 5px 12px;
+    min-height: 20px;
+}}
+QPushButton:hover {{
+    background: {BTN_HOVER_BG};
+    border-color: {PRIMARY_SOFT_HOVER};
+}}
+QPushButton:pressed {{
+    background: {BTN_PRESSED_BG};
+}}
+QPushButton:disabled {{
+    background: {BTN_DISABLED_BG};
+    color: {TEXT_FAINT};
+    border-color: {BORDER};
+}}
+QPushButton[accent="true"] {{
+    background: {PRIMARY};
+    color: #ffffff;
+    border: 1px solid {PRIMARY};
+    font-weight: 600;
+}}
+QPushButton[accent="true"]:hover {{
+    background: {PRIMARY_HOVER};
+    border-color: {PRIMARY_HOVER};
+}}
+QPushButton[accent="true"]:pressed {{
+    background: {PRIMARY_PRESSED};
+}}
+QPushButton[ghost="true"] {{
+    background: transparent;
+    border: 1px solid transparent;
+    color: {TEXT_MUTED};
+}}
+QPushButton[ghost="true"]:hover {{
+    background: {BTN_HOVER_BG};
+    border-color: {BORDER};
+    color: {PRIMARY};
+}}
+QPushButton[danger="true"] {{
+    color: {DANGER};
+    border-color: {DANGER_SOFT};
+    background: #fffafa;
+}}
+QPushButton[danger="true"]:hover {{
+    background: {DANGER_SOFT};
+}}
+QPushButton[segment="true"] {{
+    border-radius: 7px;
+    border: 1px solid {BORDER};
+    background: {SURFACE_ALT};
+    color: {TEXT_MUTED};
+}}
+QPushButton[segment="true"]:checked {{
+    background: {SURFACE};
+    color: {PRIMARY};
+    border-color: {PRIMARY_SOFT_HOVER};
+    font-weight: 600;
+}}
+
+/* ---- 输入控件 ---- */
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
+    background: {SURFACE};
+    border: 1px solid {BORDER_STRONG};
+    border-radius: 8px;
+    padding: 3px 9px;
+    min-height: 18px;
+    selection-background-color: {PRIMARY};
+    selection-color: #ffffff;
+}}
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{
+    border-color: {BORDER_STRONG};
+}}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+    border-color: {PRIMARY};
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 22px;
+}}
+QComboBox:on {{
+    border-color: {PRIMARY};
+}}
+
+/* ---- 左侧模块导航 ---- */
+QPushButton#subNav {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 7px 10px;
+    text-align: left;
+    color: {TEXT_MUTED};
+    font-size: 13px;
+}}
+QPushButton#subNav:hover {{
+    background: {SURFACE_ALT};
+    color: {TEXT};
+}}
+QPushButton#subNav:checked {{
+    background: {SURFACE};
+    color: {PRIMARY};
+    border: 1px solid {BORDER};
+    border-left: 3px solid {PRIMARY};
+    font-weight: 600;
+}}
+
+/* ---- 表格 / 列表 ---- */
+QHeaderView::section {{
+    background: {SURFACE_ALT};
+    color: {TEXT_MUTED};
+    border: none;
+    border-bottom: 1px solid {BORDER};
+    padding: 6px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}}
+QTableWidget {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    gridline-color: {SURFACE_ALT};
+    selection-background-color: {PRIMARY_SOFT};
+    selection-color: {TEXT};
+}}
+QListWidget::item, QTreeWidget::item {{
+    padding: 4px 6px;
+    border-radius: 6px;
+}}
+QListWidget::item:hover, QTreeWidget::item:hover {{
+    background: {SURFACE_ALT};
+}}
+QListWidget::item:selected, QTreeWidget::item:selected {{
+    background: {PRIMARY_SOFT};
+    color: {PRIMARY_PRESSED};
+}}
+
+/* ---- 滚动条 ---- */
+QScrollBar:vertical {{
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}}
+QScrollBar::handle:vertical {{
+    background: {SCROLL_HANDLE};
+    border-radius: 4px;
+    min-height: 28px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: {SCROLL_HANDLE_HOVER};
+}}
+QScrollBar:horizontal {{
+    background: transparent;
+    height: 10px;
+    margin: 2px;
+}}
+QScrollBar::handle:horizontal {{
+    background: {SCROLL_HANDLE};
+    border-radius: 4px;
+    min-width: 28px;
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    height: 0;
+    width: 0;
+}}
+QScrollBar::add-page, QScrollBar::sub-page {{
+    background: transparent;
+}}
+
+/* ---- 状态栏 ---- */
+QStatusBar {{
+    background: {SURFACE};
+    border-top: 1px solid {BORDER};
+    color: {TEXT_MUTED};
+}}
+QStatusBar::item {{
+    border: none;
+}}
+QLabel#statusChip {{
+    background: {SURFACE_ALT};
+    border: 1px solid {BORDER};
+    border-radius: 7px;
+    padding: 2px 8px;
+    color: {TEXT_MUTED};
+    font-size: 11px;
+}}
+
+/* ---- 菜单 / 提示 ---- */
+QMenu {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    padding: 6px;
+}}
+QMenu::item {{
+    padding: 6px 14px;
+    border-radius: 6px;
+    color: {TEXT};
+}}
+QMenu::item:selected {{
+    background: {PRIMARY_SOFT};
+    color: {PRIMARY_PRESSED};
+}}
+QToolTip {{
+    background: #101826;
+    color: #ffffff;
+    border: 1px solid #22314d;
+    border-radius: 8px;
+    padding: 6px 9px;
+}}
+
+/* ---- 日志区 ---- */
+QTextBrowser#logView, QPlainTextEdit#logView {{
+    background: {LOG_BG};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    padding: 8px;
+}}
+"""
+
+
 def build_stylesheet():
     """生成全局样式表。"""
     chevron = _chevron_file(TEXT_MUTED)
@@ -271,7 +620,7 @@ def build_stylesheet():
             "    margin-right: 7px;\n"
             "}\n"
         )
-    return f"""
+    base_css = f"""
 /* ================= 基础 ================= */
 QWidget {{
     font-family: {FONT_FAMILY};
@@ -864,6 +1213,7 @@ QScrollArea > QWidget > QWidget {{
     background: transparent;
 }}
 """
+    return base_css + _redesign_css()
 
 
 # ================= 矢量图标 =================

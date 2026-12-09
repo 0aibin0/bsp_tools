@@ -679,7 +679,7 @@ class MainWindow(QMainWindow):
         bar.setObjectName("headerBar")
         bar.setFixedHeight(64)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(20, 10, 16, 10)
+        layout.setContentsMargins(22, 8, 18, 8)
         layout.setSpacing(10)
 
         texts = QVBoxLayout()
@@ -994,7 +994,12 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.47 (2026-12-08, 当前)\n"
+                       "v3.2.48 (2026-12-09, 当前)\n"
+                       "  - 整体 UI 重构：卡片加淡阴影与主色强调条，按钮/输入统一\n"
+                       "    圆角与悬停、聚焦、禁用三态，侧边栏与模块导航激活态重做，\n"
+                       "    滚动条、表格、状态栏、日志区一并精修；深色主题同步。\n"
+                       "  - 布局密度不变（1360×840 下显示调试页仍一屏放下）。\n\n"
+                       "v3.2.47 (2026-12-08)\n"
                        "  - 侧边栏顺序调整：Shell Tools 移到第一行、常用工具第二行；\n"
                        "    Ctrl+1~4 改为跟随侧边栏顺序，不再写死。\n"
                        "  - 日志分析新增「复制」按钮：把日志框当前内容（已过过滤）\n"

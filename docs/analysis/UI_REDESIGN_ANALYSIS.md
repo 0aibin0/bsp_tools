@@ -80,6 +80,13 @@ UI 重构第一版直接跑 `run_checks.py`：11 项里挂 3 项，都不是功�
 教训：这套检查是用**字体度量 + 固定预留**估算裁切的，样式改动会把"刚好够"变成"差 2px"。
 以后改 QSS 里的 padding/min-width，必须先跑 `devtools/check_layout.py` 和 `check_panel_width.py`。
 
+### 补充（v3.2.48 之后，待随下个版本发布）
+
+状态栏"刷新"右边出现一个**空框**：那是 `busyLabel`（执行中提示），空闲时 text 为空，
+但新的 `statusChip` 胶囊样式给了它背影和描边，空字符串也照样画成一个框。
+修法：初始化时 `hide()`，`set_busy(True)` 显示、`set_busy(False)` 隐藏。
+这条已提交到 master（无版本号变更，未发版），下个版本自动带上。
+
 ## 6. 验证
 
 - `run_checks.py` 11/11 通过（含 402 项 selftest、布局健康、面板宽度、主题令牌、尺寸、启动冒烟）；

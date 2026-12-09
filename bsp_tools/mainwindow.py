@@ -753,6 +753,7 @@ class MainWindow(QMainWindow):
 
         self.busyLabel = QLabel("", self)
         self.busyLabel.setObjectName("statusChip")
+        self.busyLabel.hide()          # 空闲时不占位，见 set_busy
         bar.addWidget(self.busyLabel)
 
         # adb 没找到时才显示，点了直接进设置——否则用户只会看到一堆
@@ -898,6 +899,8 @@ class MainWindow(QMainWindow):
 
     def set_busy(self, busy):
         self.busyLabel.setText("执行中…" if busy else "")
+        # 空闲时整块隐藏：胶囊样式下空标签会显示成一个空框（看起来像坏掉了）
+        self.busyLabel.setVisible(bool(busy))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

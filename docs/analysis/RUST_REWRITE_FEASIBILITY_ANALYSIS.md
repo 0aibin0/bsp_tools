@@ -268,10 +268,15 @@ Win10 上 WebView2 通常随 Edge（Chromium）一起装好，1803 之后随系�
 只为"启动快一点、体积小一点"去做全量重写，投入 2~3.5 人月换 1.3 秒 → 0.4 秒，
 不如先做启动缓存/onedir，或者只把重计算搬成 Rust sidecar。
 
-> **决定（2026-12-09，用户）**：**维持 Python + PyQt5，Rust 方向到此为止。**
+> **决定（2026-12-09，用户）**：**维持 Python + PyQt5，Rust 方向暂时挂起。**
 > 依据：`EGUI_POC_MEASUREMENT_ANALYSIS.md`（体积达标、启动 0.44s 不稳过 400ms）与
 > `RUST_SIDECAR_POC_ANALYSIS.md`（算法 24 倍快但只值 1.8µs，sidecar 调用反而 51.7ms，
-> 批量也被进程开销吃掉）。工具链（`%USERPROFILE%\.cargo`、`%USERPROFILE%\.mingw64`）
-> 与 `_analysis_artifacts/egui_poc`、`_analysis_artifacts/rust_sidecar` 仅留作复现，
-> 不需要时直接删目录。除出现"必须脱离 Python 运行时"或"GPL 必须消除"的硬需求外，
-> 不要再提议 Rust 重写。
+> 批量也被进程开销吃掉）。
+>
+> **重启条件（用户定）**：等 `DisplayTools.exe` 长到一定体积再启动 Rust 评估——
+> 暂定阈值 **40 MB**（当前 v3.2.48 = 23.0 MB，还有约 17 MB 余量；阈值可随时调）。
+> 达到阈值时的正确起手式是 §9.5 第 2 步（egui 单页 POC 实测启动/体积/中文/缩放），
+> **不是**直接全量重写。
+>
+> 工具链（`%USERPROFILE%\.cargo`、`%USERPROFILE%\.mingw64`）与
+> `_analysis_artifacts/egui_poc`、`_analysis_artifacts/rust_sidecar` 暂不清理，留作复现。

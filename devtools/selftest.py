@@ -928,19 +928,29 @@ def main():
     try:
         # 触摸模块
         touch = tools_page_obj.sections["touch"]
+        touch._set_mode("tap")
         touch.tap_x.setValue(540)
         touch.tap_y.setValue(1200)
-        touch.do_tap()
+        touch.do_inject()
         check("input tap 命令",
               collected[-1][0] == "adb shell input tap 540 1200", collected[-1][0])
 
-        touch.sw_x1.setValue(540); touch.sw_y1.setValue(1800)
-        touch.sw_x2.setValue(540); touch.sw_y2.setValue(600)
-        touch.sw_duration.setValue(300)
+        touch._set_mode("swipe")
+        for box, value in zip(touch.swipe_boxes, (540, 1800, 540, 600)):
+            box.setValue(value)
+        touch.tap_duration.setValue(300)
         touch.do_swipe()
         check("input swipe 命令",
               collected[-1][0] == "adb shell input swipe 540 1800 540 600 300",
               collected[-1][0])
+
+        touch._set_mode("long")
+        touch.tap_duration.setValue(800)
+        touch.do_inject()
+        check("长按用 input swipe 原地按 800ms",
+              collected[-1][0] == "adb shell input swipe 540 1200 540 1200 800",
+              collected[-1][0])
+        touch._set_mode("tap")
 
         touch.key_input.setText("KEYCODE_HOME")
         touch.send_key()
@@ -2166,6 +2176,44 @@ def main():
               hasattr(touch_page, "record_btn")
               and hasattr(touch_page, "replay_btn")
               and hasattr(touch_page, "record_seconds"))
+
+        # ---- 触摸页 v3.2.50：分辨率自适应 / 长按双击 / 截图取点 / 事件列表 ----
+        from PyQt5.QtWidgets import QPushButton
+        from tools_touch import (touch_presets, swipe_presets, normalize_key,
+                                 format_events, write_events_csv)
+        presets = dict(touch_presets((1440, 3200)))
+        check("预设坐标按分辨率换算（中心点）",
+              presets["中心点"] == (720, 1600), str(presets))
+        check("预设坐标按分辨率换算（右下角）",
+              presets["右下角"] == (1390, 3150), str(presets))
+        fallback = dict(touch_presets(None))
+        check("分辨率未知时回退 1080×2400", fallback["中心点"] == (540, 1200), str(fallback))
+        swipes = dict(swipe_presets((1440, 3200)))
+        check("滑动预设按分辨率换算（上滑）",
+              swipes["上滑"] == (720, 2400, 720, 800), str(swipes))
+        check("按键别名归一化",
+              normalize_key("home") == "KEYCODE_HOME" and normalize_key("26") == "26",
+              normalize_key("home"))
+        lines = format_events(events)
+        check("事件可格式化成列表行",
+              len(lines) == 3 and "type=3" in lines[1], str(lines))
+        csv_path = os.path.join(tmp_dir, "events.csv")
+        write_events_csv(csv_path, events)
+        check("事件可导出 CSV", os.path.getsize(csv_path) > 20)
+        fast = build_replay_script(events, speed=2.0)
+        check("回放倍速缩短 sleep", "sleep 0.005" in fast, fast)
+        key_texts = [b.text() for b in touch_page.findChildren(QPushButton)]
+        check("触摸页不再重复侧边栏的「电源」", "电源" not in key_texts, str(key_texts))
+        check("触摸页有截图取点 / 事件框 / 倍速",
+              hasattr(touch_page, "pick_btn") and hasattr(touch_page, "event_view")
+              and hasattr(touch_page, "replay_speed"))
+        check("触摸页支持长按与双击模式",
+              set(touch_page._mode_buttons) == {"tap", "long", "double", "swipe"},
+              str(list(touch_page._mode_buttons)))
+        touch_page._set_mode("swipe")
+        check("切到滑动模式时显示 4 个坐标框",
+              all(not box.isHidden() for box in touch_page.swipe_boxes))
+        touch_page._set_mode("tap")
 
         # ---- 文件管理多选 / 批量上传 ----
         from PyQt5.QtWidgets import QAbstractItemView

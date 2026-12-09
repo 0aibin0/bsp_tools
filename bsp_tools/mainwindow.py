@@ -997,7 +997,14 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.49 (2026-12-09, 当前)\n"
+                       "v3.2.50 (2026-12-09, 当前)\n"
+                       "  - 触摸调试改版：快捷位置按设备真实分辨率换算（不再写死 1080×2400），\n"
+                       "    坐标注入合并成一张卡（点击 / 长按 / 双击 / 滑动），支持截图点选坐标，\n"
+                       "    页面一屏放下；触摸可视化带开关状态回显。\n"
+                       "  - 事件抓取可选 3/5/10 秒并支持停止，结果解析成列表，可复制、导出 CSV。\n"
+                       "  - 录制可手动停止并自动落盘，回放支持最近录制与 0.5x/1x/2x 倍速。\n"
+                       "  - 删掉与侧边栏重复的「电源」，按键支持 KEYCODE 自动补全；selftest 423 项。\n\n"
+                       "v3.2.49 (2026-12-09)\n"
                        "  - 常用工具新增「摄像头调试」：相机列表（解析 dumpsys media.camera，\n"
                        "    兼容 Camera / Camera device / Camera HAL device 几种写法）、\n"
                        "    设备与 HAL 状态（cameraserver / HAL 版本 / 闪光灯 / SELinux）、\n"

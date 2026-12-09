@@ -120,3 +120,63 @@ PyQt5 在 Rust 没有等价物，GUI 必须换方案，三条路都不轻松：
 
 一句话：**想要这两个数 → egui 路线稳过；Tauri 路线可能过但要看机器和安装方式；
 继续 PyQt5 → 永远过不了。**
+
+## 8. Tauri 到底是什么（2026-12-09 补，给没写过前端的视角）
+
+一句话：**Tauri = 拿系统自带的浏览器内核当界面、用 Rust 写后端的桌面框架**，
+可以理解成 Electron 的"极简版"。
+
+### 8.1 三层结构
+
+| 层 | 是什么 | 对应到本项目 |
+| --- | --- | --- |
+| 窗口/WebView | TAO（窗口、菜单、托盘）+ WRY（嵌入式 WebView，Windows 上就是 WebView2 = Edge 内核） | 替代 Qt 的窗口和控件绘制 |
+| 前端 | 普通网页：HTML + CSS + JS/TS（Vue/React 或原生都行） | 26 个界面用 HTML/CSS 重写 |
+| 后端 | 一个 Rust 程序 | 调 `adb`/`fastboot`、读写 `DisplayTools.json`、算时序/initcode |
+
+前端调后端只有两种动作：`invoke("命令名", 参数)` → 返回 JSON；后端 `emit("事件", 数据)`
+→ 前端订阅（日志流式刷新、进度条就走这个）。
+
+### 8.2 一段最小代码长这样
+
+```rust
+// src-tauri/src/main.rs
+#[tauri::command]
+fn list_devices() -> Result<Vec<String>, String> {
+    let out = std::process::Command::new("adb").args(["devices"]).output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out.stdout).lines()
+        .skip(1).filter(|l| !l.trim().is_empty())
+        .map(|l| l.split('\t').next().unwrap_or("").to_string())
+        .collect())
+}
+```
+
+```js
+// 前端
+const devices = await window.__TAURI__.core.invoke("list_devices");
+```
+
+打包：`tauri build` → NSIS 安装包（exe）或 MSI，前端资源、Rust 二进制、图标一起进去。
+
+### 8.3 和 Electron / Qt 的差别
+
+| | Electron | Tauri | PyQt5（现在） |
+| --- | --- | --- | --- |
+| 界面内核 | 自带 Chromium | 用系统 WebView2 | Qt 自绘/原生控件 |
+| 安装包 | 80~150 MB | 2~5 MB（不含 WebView2） | 23 MB |
+| 冷启动 | 800ms~2s | 300~700 ms | 1.3~2.0 s |
+| 语言 | JS/TS + Node | 前端 JS/TS + 后端 Rust | Python |
+| 依赖系统组件 | 无 | **WebView2**（Win10 1803+/Win11 自带） | 无 |
+| GPL 问题 | 无 | 无（MIT/Apache） | PyQt5 是 GPLv3/商业 |
+
+### 8.4 对本项目的实际代价
+
+- **UI 全部用 HTML/CSS 重写**：表格要 JS 表格库或自建虚拟滚动；中文/150% 缩放靠 CSS，通常没问题；
+  桌面端的原生菜单、文件对话框、托盘靠 Tauri 插件提供。
+- **构建链变重**：需要 Rust + Node 两套工具链，CI 首次编译几分钟（比 PyInstaller 慢）。
+- **WebView2 是硬依赖**：Win7 不行；离线安装要么联网引导，要么把 WebView2 打进去（+100MB）。
+- 好处：没有 Python 运行时、没有 GPL、体积和启动都达标、前端生态成熟（图表、富文本、动画）。
+
+> 注意：`CXX-Qt`（Rust 逻辑 + Qt 界面）**不是** Tauri，它仍然要带 Qt 运行时，
+> 体积优势消失，文档 §3 已列为"低适合度"。

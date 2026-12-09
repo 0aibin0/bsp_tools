@@ -997,7 +997,15 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.48 (2026-12-09, 当前)\n"
+                       "v3.2.49 (2026-12-09, 当前)\n"
+                       "  - 常用工具新增「摄像头调试」：相机列表（解析 dumpsys media.camera，\n"
+                       "    兼容 Camera / Camera device / Camera HAL device 几种写法）、\n"
+                       "    设备与 HAL 状态（cameraserver / HAL 版本 / 闪光灯 / SELinux）、\n"
+                       "    快速操作（打开相机 / 拍照 / 录像 / 拉取最新照片 / adb root /\n"
+                       "    重启相机服务）、相机 tag 日志抓取（过滤 / 复制 / 导出）。\n"
+                       "  - 拉取照片的保存目录可自定义，记入 DisplayTools.json。\n"
+                       "  - selftest 402 → 410 项。\n\n"
+                       "v3.2.48 (2026-12-09)\n"
                        "  - 整体 UI 重构：卡片加淡阴影与主色强调条，按钮/输入统一\n"
                        "    圆角与悬停、聚焦、禁用三态，侧边栏与模块导航激活态重做，\n"
                        "    滚动条、表格、状态栏、日志区一并精修；深色主题同步。\n"

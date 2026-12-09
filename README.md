@@ -2,7 +2,7 @@
 
 > BSP / LCM 屏体调试工具集 —— PyQt5 单窗口桌面应用，把屏体调试要用的命令、计算和取证固化成一键操作。
 
-[![version](https://img.shields.io/badge/version-v3.2.48-2f6bff)](#版本与发版)
+[![version](https://img.shields.io/badge/version-v3.2.49-2f6bff)](#版本与发版)
 [![python](https://img.shields.io/badge/python-3.11-3776ab)](https://www.python.org/)
 [![pyqt5](https://img.shields.io/badge/PyQt5-5.15.10-41cd52)](https://pypi.org/project/PyQt5/)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](#环境要求)
@@ -50,6 +50,7 @@
 | **触摸调试** | 点击 / 滑动 / 按键注入、触摸可视化开关、`getevent` 抓取、**触摸事件录制 / 回放** |
 | **系统调试** | 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启 |
 | **无线调试** | ADB over Wi-Fi：`tcpip 5555` / `connect` / `disconnect`，**自动读取设备 IP**、一键重连，IP 历史 |
+| **摄像头调试** | 相机列表（解析 `dumpsys media.camera`）、HAL / cameraserver / SELinux 状态、打开相机 / 拍照 / 录像 / **拉取最新照片（目录可自定义）**、adb root、重启相机服务、相机 tag 日志抓取与导出 |
 | **性能监控** | CPU / 内存 / 温度 / 帧率采样、趋势曲线、采样记录、**CSV 导出 + 阈值告警** |
 | **文件管理** | 设备目录浏览、上传下载删除、路径书签、**多选批量上传/下载 + 拖拽上传** |
 | **命令收藏** | 常用命令增删改查、分组搜索、双击执行（与 `Ctrl+K` 共用一份数据） |
@@ -241,7 +242,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
   失败则当前版本不动，避免半截 exe 换上去后新版本起不来。
 - 仓库若改为私有：在本机数据文件的 `config` 段加 `"update_token": "ghp_xxx"`。
 
-当前版本：**v3.2.48**
+当前版本：**v3.2.49**
 
 ---
 

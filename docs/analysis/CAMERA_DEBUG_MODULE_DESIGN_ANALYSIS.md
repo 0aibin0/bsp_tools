@@ -165,10 +165,38 @@ Mock 脚本：`_analysis_artifacts/camera_mock/mock_camera_page.py`
 - 渲染截图 `devtools/shots_camera/camera_impl.png`（1120×780，表格完整、按钮不溢出）。
 
 ### 11.5 还没做 / 真机待确认
-
 - **真机联调**：`dumpsys media.camera` 的字段在不同 Android 版本差异较大，解析器已按
   块头 + 正则宽松匹配，解析不出时提示「点全部信息看原文」；实际板子上可能要补 1~2 个字段；
 - 拍照/录像用的是系统相机 App 的 intent，部分厂商 ROM 需要额外参数；
 - 「只看错误」只过滤、不染色；
 - 没有把相机命令加进 Ctrl+K 命令面板（避免和界面重复入口）。
+
+### 11.6 首次真机点击「读取列表」表格为空的修复（2026-12-09）
+
+**现象**：用户点「读取列表」，右侧面板有 `dumpsys media.camera` 输出，但表格一行都不出、也没有提示。
+
+**根因**：`CommandRunner` 的回调信号是 **三参**
+`done = pyqtSignal(int, str, str)  # exit_code, output, label`，
+而 `_on_camera_dump(self, code, output)` 只声明了两个参数。PyQt 在信号→槽参数不匹配时
+**不会抛到调用栈**，只在 stderr 打一行 TypeError；`pythonw` 下 stderr 不可见，于是表现为
+"点了没反应"。
+
+**修法**：槽函数补第三个参数（`label=None`）；顺带把解析器放宽，并把"解析失败"变成可见提示。
+
+**一并做的三件事**：
+
+1. 解析器兼容更多写法（用 `test_parse_samples.py` 的 4 份样本验证）：
+   - 块头：`Camera N` / `Camera device N` / `Camera HAL device N` / `Camera ID: N`
+   - 分辨率：`Sensor maximum resolution` / `Sensor pixel array size` / `Pixel array size`
+   - 帧率：`FPS range` / `fpsRanges`
+2. **兜底**：字段一个都没认出来、但能看到 `Number of camera devices: N` 时，按 N 列出空行，
+   提示"认出 N 个相机但字段没匹配，点「全部信息」看原文"——不再是空表。
+3. 成功时 toast「已读到 N 个相机」，失败时带 exit code 和原文行数。
+
+**验证**：`run_checks.py` 11/11（selftest 409 → **410** 项）；4 份不同版本样本解析全过；
+修复版已重新启动供人工复测。
+
+**教训（写进这里，避免再犯）**：`CommandRunner.run(..., on_result=...)` 的槽必须收
+`(exit_code, output, label)` 三个参数；以后加回调先看 `command_runner.py` 的信号定义。
+
 

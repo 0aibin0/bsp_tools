@@ -1521,6 +1521,31 @@ def _draw_copy(p, r):
     p.drawRect(int(x0), int(y0 + h * 0.58), int(w), int(h))
 
 
+def _draw_camera(p, r):
+    """相机：机身 + 顶部取景器 + 镜头。"""
+    body = r.adjusted(1.6, 4.2, -1.6, -2.2)
+    p.drawRoundedRect(int(body.left()), int(body.top()),
+                      int(body.width()), int(body.height()), 2, 2)
+    p.drawLine(int(r.left() + 5.2), int(body.top()), int(r.left() + 7.2), int(r.top() + 2.4))
+    p.drawLine(int(r.left() + 7.2), int(r.top() + 2.4), int(r.right() - 7.2), int(r.top() + 2.4))
+    p.drawLine(int(r.right() - 7.2), int(r.top() + 2.4), int(r.right() - 5.2), int(body.top()))
+    radius = int(body.height() * 0.26)
+    p.drawEllipse(body.center(), radius, radius)
+
+
+def _draw_play(p, r):
+    path = QPainterPath()
+    path.moveTo(r.left() + 5.0, r.top() + 3.0)
+    path.lineTo(r.right() - 4.0, r.center().y())
+    path.lineTo(r.left() + 5.0, r.bottom() - 3.0)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _draw_stop(p, r):
+    p.drawRect(r.adjusted(4.6, 4.6, -4.6, -4.6))
+
+
 ICONS = {
     "terminal": _draw_terminal,
     "code": _draw_code,
@@ -1552,6 +1577,9 @@ ICONS = {
     "clock": _draw_clock,
     "calc": _draw_calc,
     "power": _draw_power,
+    "camera": _draw_camera,
+    "play": _draw_play,
+    "stop": _draw_stop,
 }
 
 

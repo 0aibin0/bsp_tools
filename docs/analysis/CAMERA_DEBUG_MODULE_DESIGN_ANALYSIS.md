@@ -2,9 +2,10 @@
 
 日期：2026-12-09
 位置：常用工具 → 第 11 个模块（`SECTIONS` 追加 `("camera", "摄像头调试", "camera", CameraSection)`）
-状态：**只做了设计 + 静态 Mock，未接 adb**
+状态：**已实现（2026-12-09），代码在 `bsp_tools/tools_camera.py`，待发版**
 Mock 脚本：`_analysis_artifacts/camera_mock/mock_camera_page.py`
-效果图：`devtools/shots_camera/camera_page.png`（1360×840，与主界面同一套 QSS）
+实现渲染脚本：`_analysis_artifacts/camera_mock/render_impl.py`
+效果图：`devtools/shots_camera/camera_page.png`（设计 Mock）、`devtools/shots_camera/camera_impl.png`（实现）
 
 ---
 
@@ -124,3 +125,50 @@ Mock 脚本：`_analysis_artifacts/camera_mock/mock_camera_page.py`
 1. **重启相机服务**要 `su`，你们板子默认有 root 吗？没有就改成 `adb root` 后再执行，或直接去掉这个按钮；
 2. 要不要加"**录像时长/分辨率的 vendor 调试参数**"？这些要写 vendor prop（风险高），我默认**不做**；
 3. 拉取照片的保存目录：默认 `桌面\camera_shots\`，要换告诉我。
+
+---
+
+## 11. 实现记录（2026-12-09）
+
+### 11.1 落了哪些文件
+
+| 文件 | 改动 |
+| --- | --- |
+| `bsp_tools/tools_camera.py` | 新模块（约 470 行）：`parse_cameras()`、`parse_tags()`、`CameraSection`、日志/状态/拉取三个后台线程 |
+| `bsp_tools/tools_page.py` | import + `SECTIONS` 追加 `camera` + `_runner_keys` 加 `camera` |
+| `bsp_tools/theme.py` | 新增 `camera / play / stop` 三个线性图标 |
+| `devtools/selftest.py` | 新增 `[21] 摄像头调试`：7 条解析断言（相机块、方向、帧率合并、状态、空输入、tag 去重/回退） |
+
+### 11.2 按你的确认调整的三处
+
+1. **照片保存目录可自定义**：默认 `桌面\camera_shots`，输入框 + 「选择目录…」，路径存进
+   `DisplayTools.json` 的 config 段（键 `camera_photo_dir`），下次启动保留；
+2. **加了 `adb root` 按钮**（`adb -s <serial> root`，走 runner，输出进右侧面板）；
+3. **重启相机服务保留**（`su -c 'setprop ctl.restart cameraserver'`），有 root 才成功，
+   没有就给命令行报错，不弹红框。
+
+### 11.3 与设计稿的差异（实现时按窄窗口实测调整）
+
+| 设计稿 | 实现 | 原因 |
+| --- | --- | --- |
+| 设备与 HAL 两列 KV | **单列 KV（6 行）** | 两列在 900px 内容区会把值裁掉 |
+| 快速操作 7 个按钮一行 | **两行（4+3）** | 一行在 1120 窗口就溢出 |
+| 日志控制一行 | **两行**（抓取类 / 导出类） | 同上 |
+| 切到模块自动读一次状态 | **不自动**，必须点「刷新状态」 | 自动读会在每次切页起线程、退出时还报 QThread 警告 |
+| 错误行高亮 | **只做过滤**（只看错误） | 高亮要在日志视图里做富文本，改动面大，先按现有日志分析的过滤语义 |
+
+### 11.4 验证
+
+- `run_checks.py`：11/11 通过（selftest 402 → **409** 项）；
+- 布局健康检查：1280×800 / 1300×700 / 1360×840 / 1440×900 / 1920×1080 下无重叠、无压缩、无越界；
+- 面板宽度约定：常用工具右侧文本框仍 250px、Shell 240px；
+- 渲染截图 `devtools/shots_camera/camera_impl.png`（1120×780，表格完整、按钮不溢出）。
+
+### 11.5 还没做 / 真机待确认
+
+- **真机联调**：`dumpsys media.camera` 的字段在不同 Android 版本差异较大，解析器已按
+  块头 + 正则宽松匹配，解析不出时提示「点全部信息看原文」；实际板子上可能要补 1~2 个字段；
+- 拍照/录像用的是系统相机 App 的 intent，部分厂商 ROM 需要额外参数；
+- 「只看错误」只过滤、不染色；
+- 没有把相机命令加进 Ctrl+K 命令面板（避免和界面重复入口）。
+

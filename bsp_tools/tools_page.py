@@ -29,6 +29,7 @@ from tools_perf import PerfSection
 from tools_touch import TouchSection
 from tools_system import SystemSection
 from tools_wifi import WifiSection
+from tools_camera import CameraSection
 from tools_sitepack import SitePackSection
 
 
@@ -47,6 +48,7 @@ SECTIONS = [
     ("touch", "触摸调试", "grid", TouchSection),
     ("system", "系统调试", "cpu", SystemSection),
     ("wifi", "无线调试", "phone", WifiSection),
+    ("camera", "摄像头调试", "camera", CameraSection),
     ("perf", "性能监控", "monitor", PerfSection),
     ("files", "文件管理", "folder", FileManagerSection),
     ("favorites", "命令收藏", "star", FavoritesSection),
@@ -122,7 +124,7 @@ class CommonToolsPage(BaseToolPage):
         self._buttons = {}
         self._compact = False
         # 这些模块内部自带 runner，创建时换成整页共享的执行器
-        self._runner_keys = {"display", "favorites", "touch", "system", "wifi"}
+        self._runner_keys = {"display", "favorites", "touch", "system", "wifi", "camera"}
 
         # 全页共享的命令执行器：输出落在右侧面板，页面不跳转
         self.runner = CommandRunner(self, title="执行结果")

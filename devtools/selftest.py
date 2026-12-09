@@ -2308,6 +2308,33 @@ def main():
         command_store._instance = real_store
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    print("\n[21] 摄像头调试：dumpsys 解析 + tag 解析")
+    from tools_camera import parse_cameras, parse_tags
+    camera_dump = (
+        "Number of camera devices: 2\n"
+        "== Camera device 0 static information:\n"
+        "  Facing: BACK\n"
+        "  Sensor maximum resolution: 4080x3060\n"
+        "  FPS range: [15, 30]\n"
+        "  FPS range: [30, 60]\n"
+        "  Device 0 is closed.\n"
+        "== Camera device 1 static information:\n"
+        "  Facing: FRONT\n"
+        "  Sensor maximum resolution: 3264x2448\n"
+        "  Device 1 is open.\n"
+    )
+    cameras = parse_cameras(camera_dump)
+    check("解析出 2 个相机", len(cameras) == 2, str(cameras))
+    check("0 号判定为后摄", bool(cameras) and cameras[0]["facing"] == "后摄",
+          cameras[0]["facing"] if cameras else "")
+    check("帧率合并去重", bool(cameras) and cameras[0]["fps_text"] == "15/30/60 fps",
+          cameras[0]["fps_text"] if cameras else "")
+    check("1 号判定为运行中", len(cameras) > 1 and cameras[1]["status"] == "运行中",
+          cameras[1]["status"] if len(cameras) > 1 else "")
+    check("空输入返回空列表", parse_cameras("") == [])
+    check("tag 去重保序", parse_tags("a, b，a") == ["a", "b"], str(parse_tags("a, b，a")))
+    check("空 tag 回退默认集合", len(parse_tags("")) >= 4, str(parse_tags("")))
+
     # 收尾
     window.pages["tools"].stop_background()
     app.processEvents()

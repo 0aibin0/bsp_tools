@@ -180,3 +180,37 @@ const devices = await window.__TAURI__.core.invoke("list_devices");
 
 > 注意：`CXX-Qt`（Rust 逻辑 + Qt 界面）**不是** Tauri，它仍然要带 Qt 运行时，
 > 体积优势消失，文档 §3 已列为"低适合度"。
+
+### 8.5 Windows 10 能不能正常用（2026-12-09 实测）
+
+**能。Win10 是 Tauri 的主线目标，不是"勉强支持"。**
+
+官方前置条件（Tauri v2 Prerequisites / Windows Installer 文档）：
+
+- 开发/打包机器：**Windows 7 及以上**；MSVC 工具链 + Rust + Node（MSI 打包还需要 VBSCRIPT 可选功能，Win10 默认开启）；
+- 用户机器：**只需要 WebView2 运行时**，不需要 Python / Rust / Node / .NET。
+
+本机实测（就是这台开发机）：
+
+```text
+Microsoft Windows 10 企业版 build 19045 (22H2)
+WebView2 = 158.0.4370.61
+Edge     = 158.0.4370.61
+```
+
+即：Win10 22H2 + 已装 WebView2，Tauri 打包出来的 exe 可以直接跑。
+Win10 上 WebView2 通常随 Edge（Chromium）一起装好，1803 之后随系统更新分发。
+
+需要留意的三种"不通常"：
+
+| 情况 | 表现 | 处理 |
+| --- | --- | --- |
+| 老镜像/精简系统没装 WebView2 | 启动即报"缺少 WebView2" | 安装包用 `embedBootstrapper`（+1.8MB，需联网下载）或 `offlineInstaller`（+~100MB 离线） |
+| 公司策略禁用 WebView2 / EdgeUpdate | 同上，且不能联网补装 | 只能走离线安装包，或改用 egui/Slint 路线 |
+| Win7 机器 | 属于"能跑但已停止更新"：微软不再为 Win7 发新版 Edge/WebView2 | 不要指望；要覆盖 Win7 只能选 egui/Slint |
+
+给同事机器做预检的一行命令（有输出且版本号 ≥ 90 就能跑）：
+
+```powershell
+(Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+```

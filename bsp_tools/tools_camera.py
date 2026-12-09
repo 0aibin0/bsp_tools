@@ -36,12 +36,16 @@ _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # 相机列表表格的列
 _COLUMNS = ["ID", "方向", "最大分辨率", "帧率范围", "状态"]
 
-# 统计 `dumpsys media.camera` 里“第 N 个相机”的块头（不同 Android 版本写法不同：
-# "Camera 0 information:" / "== Camera device 0 static information:" / "Camera 0:"）。
-_BLOCK_RE = re.compile(r"^\s*(?:=+\s*)?camera\s+(?:device\s+)?(\d+)\b", re.IGNORECASE)
+# `dumpsys media.camera` 里“第 N 个相机”的块头，各家 Android 写法不同：
+#   "Camera 0 information:" / "== Camera device 0 static information:"
+#   "== Camera HAL device 0 dynamic info:" / "Camera ID: 0"
+_BLOCK_RE = re.compile(r"^\s*(?:=+\s*)?camera\s+(?:hal\s+)?(?:device\s+)?(\d+)\b", re.IGNORECASE)
+_CAM_ID_RE = re.compile(r"camera\s+id\s*[:=]\s*(\d+)", re.IGNORECASE)
 _FACING_RE = re.compile(r"facing\s*[:=]\s*(\w+)", re.IGNORECASE)
-_MAXRES_RE = re.compile(r"sensor\s+maximum\s+resolution\s*[:=]\s*(\d+\s*[xX]\s*\d+)", re.IGNORECASE)
-_FPS_RE = re.compile(r"fps\s+range\s*[:=]\s*\[?\s*(\d+)\s*,\s*(\d+)\s*\]?", re.IGNORECASE)
+_MAXRES_RE = re.compile(
+    r"(?:sensor\s+maximum\s+resolution|sensor\s+pixel\s+array(?:\s+size)?|pixel\s+array(?:\s+size)?)"
+    r"\s*[:=]\s*(\d+\s*[xX]\s*\d+)", re.IGNORECASE)
+_FPS_RE = re.compile(r"fps\s*ranges?\s*[:=]\s*\[?\s*(\d+)\s*,\s*(\d+)", re.IGNORECASE)
 _STATUS_RE = re.compile(r"device\s+(\d+)\s+is\s+(\w+)", re.IGNORECASE)
 
 _FACING_TEXT = {
@@ -76,12 +80,12 @@ def parse_cameras(text):
             continue
         match = _BLOCK_RE.match(line)
         if match:
-            lowered = line.lower()
-            # 只把“块头”当相机；"Camera 0: ..." 这种带信息的行也算（结尾是冒号或含 information）
-            if ("information" in lowered or lowered.endswith(":")
-                    or lowered.endswith("info:") or "static" in lowered):
-                current = ensure(match.group(1))
-                continue
+            current = ensure(match.group(1))
+            continue
+        match = _CAM_ID_RE.search(line)
+        if match:
+            current = ensure(match.group(1))
+            continue
         if current is None:
             continue
         match = _FACING_RE.search(line)
@@ -115,6 +119,16 @@ def parse_cameras(text):
         fps = cam["fps"]
         cam["fps_text"] = ("/".join(str(v) for v in fps) + " fps") if fps else "--"
         rows.append(cam)
+
+    if not rows:
+        # 字段一个都没认出来时，至少按 "Number of camera devices: N" 列出 N 行，
+        # 让用户看到"设备在、只是字段没匹配"，而不是一张空表。
+        count = re.search(r"number\s+of\s+camera\s+devices\s*[:=]\s*(\d+)", text or "",
+                          re.IGNORECASE)
+        if count:
+            for index in range(int(count.group(1))):
+                rows.append({"id": str(index), "facing": "--", "max_res": "--",
+                             "fps": [], "fps_text": "--", "status": "--"})
     return rows
 
 
@@ -490,9 +504,10 @@ class CameraSection(QWidget):
         self.runner.run("dumpsys media.camera", "读取相机列表",
                         on_result=self._on_camera_dump)
 
-    def _on_camera_dump(self, code, output):
+    def _on_camera_dump(self, code, output, label=None):
+        # CommandWorker.done 是 (exit_code, output, label) 三参信号，槽函数必须收满三个
         if code != 0:
-            self._notify("读取失败：%s" % (output or "").strip()[:120], "warning")
+            self._notify("读取失败（exit %s）：%s" % (code, (output or "").strip()[:80]), "warning")
             return
         cameras = parse_cameras(output)
         self._cameras = cameras
@@ -505,10 +520,18 @@ class CameraSection(QWidget):
                     item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(r, c, item)
         if not cameras:
-            self._notify("没解析出相机，点「全部信息」看原文", "warning")
+            lines = len((output or "").splitlines())
+            self._notify("没解析出相机（原文 %d 行已输出到右侧），点「全部信息」核对字段" % lines,
+                         "warning")
             return
+        detailed = any(c["facing"] != "--" or c["max_res"] != "--" for c in cameras)
         self._select_camera(self._current_id)
         self._info["count"].setText(str(len(cameras)))
+        if detailed:
+            self._notify("已读到 %d 个相机" % len(cameras), "success")
+        else:
+            self._notify("认出 %d 个相机但字段没匹配，点「全部信息」看原文" % len(cameras),
+                         "warning")
 
     def _on_row_selected(self):
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []

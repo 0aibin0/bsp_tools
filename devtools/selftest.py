@@ -2334,6 +2334,9 @@ def main():
     check("空输入返回空列表", parse_cameras("") == [])
     check("tag 去重保序", parse_tags("a, b，a") == ["a", "b"], str(parse_tags("a, b，a")))
     check("空 tag 回退默认集合", len(parse_tags("")) >= 4, str(parse_tags("")))
+    check("字段认不出时按设备数量兜底",
+          len(parse_cameras("Number of camera devices: 2\n  unknown_field: x")) == 2,
+          str(parse_cameras("Number of camera devices: 2\n  unknown_field: x")))
 
     # 收尾
     window.pages["tools"].stop_background()

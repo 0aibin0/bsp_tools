@@ -377,6 +377,12 @@ def main():
           is_compact_screen(QRect(0, 0, 1280, 693))
           and not is_compact_screen(QRect(0, 0, 1920, 1040)))
     check("侧边栏有滚动兜底", isinstance(window.nav.scroll, QScrollArea))
+    # 顶栏精简：「更新日志」并入「关于」，帮助仍留在顶栏（F1 也能开）
+    check("顶栏不再单独放「更新日志」按钮", not hasattr(window, "changelogBtn"))
+    check("关于里有更新日志入口",
+          hasattr(window, "_show_changelog_action") and hasattr(window, "show_changelog"))
+    check("帮助仍在顶栏", hasattr(window, "helpBtn")
+          and window.helpBtn.text() == "帮助")
     window.nav.set_compact(True)
     check("紧凑模式侧边栏收窄",
           window.nav.width() == theme.SIDEBAR_COMPACT_WIDTH,

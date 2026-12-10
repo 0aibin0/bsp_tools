@@ -702,11 +702,7 @@ class MainWindow(QMainWindow):
         self.helpBtn.clicked.connect(self.show_help)
         layout.addWidget(self.helpBtn)
 
-        self.changelogBtn = self._header_button("更新日志", "history", "查看版本更新记录")
-        self.changelogBtn.clicked.connect(self.show_changelog)
-        layout.addWidget(self.changelogBtn)
-
-        self.aboutBtn = self._header_button("关于", "info", "关于本工具")
+        self.aboutBtn = self._header_button("关于", "info", "关于本工具（含版本记录）")
         self.aboutBtn.clicked.connect(self.show_about)
         layout.addWidget(self.aboutBtn)
 
@@ -775,6 +771,7 @@ class MainWindow(QMainWindow):
 
     def _build_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+K"), self, self.show_command_palette)
+        QShortcut(QKeySequence("F1"), self, self.show_help)
         # 快捷键跟随侧边栏顺序：Ctrl+1 永远是第一行，避免改顺序后对不上
         for index, (key, *_) in enumerate(PAGE_DEFS, start=1):
             QShortcut(QKeySequence("Ctrl+%d" % index), self,
@@ -1693,13 +1690,15 @@ class MainWindow(QMainWindow):
             '【多设备】状态栏下拉框选设备，之后所有命令都会带 -s',
             '',
             '【快捷键】',
-            '  Ctrl+K  命令面板      Ctrl+1~6  切换页面',
+            '  Ctrl+K  命令面板      Ctrl+1~6  切换页面      F1  本页帮助',
             '  左侧边栏「快捷操作」会在 Shell Tools 页执行并显示',
             '',
             '【设置】顶部「设置」按钮',
             '  工具链路径 - 没装 platform-tools 的机器在这里指定目录或 adb.exe',
             '  主题       - 跟随系统 / 浅色 / 深色（重启后生效）',
             '  崩溃日志   - 异常退出会写到 exe 同目录的 crash.log',
+            '',
+            '【版本记录】顶部「关于」→「更新日志」',
         ]
         self._info_box("使用说明", chr(10).join(lines))
 
@@ -1722,7 +1721,8 @@ class MainWindow(QMainWindow):
             "          系统调试 | 无线调试 | 性能监控 | 文件管理 | 命令收藏\n"
             "Shell 工具：fastboot 控制 | 自定义命令 | density | printk |\n"
             "            烧录 | ylog | APK | 投屏\n"
-            "转换工具：Initcode 构建（双向） | LK↔Kernel 互转 | LK→BAT{}".format(
+            "转换工具：Initcode 构建（双向） | LK↔Kernel 互转 | LK→BAT\n\n"
+            "版本记录点下方「更新日志」；功能说明点顶栏「帮助」（或按 F1）{}".format(
                 "{} - BSP-LCM 调试工具集".format(theme.APP_NAME),
                 theme.APP_VERSION, theme.APP_AUTHOR,
                 toolchain.describe("adb"), toolchain.describe("fastboot"),
@@ -1732,10 +1732,16 @@ class MainWindow(QMainWindow):
         # 关于框不需要那么高，内容短
         dialog = info_dialog.InfoDialog(
             "关于", text, self, width=760, height=460,
-            actions=[("检查更新", self.check_updates),
+            actions=[("更新日志", self._show_changelog_action),
+                     ("检查更新", self.check_updates),
                      ("打开仓库", self._open_repo),
                      ("崩溃日志", self._open_crash_log)])
         dialog.exec_()
+
+    def _show_changelog_action(self):
+        """在「关于」里看版本记录：关掉更新日志后回到关于框。"""
+        self.show_changelog()
+        return True             # True = 保持关于框打开
 
     def _open_repo(self):
         QDesktopServices.openUrl(QUrl(update_check.repo_url()))

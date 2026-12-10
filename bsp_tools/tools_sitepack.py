@@ -1,56 +1,60 @@
-"""常用工具 · 现场包（一键抓取现场证据）。
+"""常用工具 · 现场包
 
-LCM/屏体问题复现窗口很短，等人手点十几次、逐条复制，现场早就过去了。
-这里把「出问题时该留什么」固化成一个按钮：属性、dmesg、logcat（含 crash
-buffer）、dumpsys 各子系统、显示/背光 sysfs 节点、中断、挂载……全部抓下来
-打包成一个带型号和时间的 zip，直接发给屏厂或贴进问题单。
+一键抓属性 / dmesg / logcat / dumpsys / 显示节点 / 截图 / 显示配置 XML，打包成 zip。
 
-设计取舍：
-- 抓取项是**固定清单**而不是自由命令：现场不该再花时间想要抓什么；
-- 单项失败不中断（老平台没有 /d/gpio、没有 dsi 节点很正常），失败也写进
-  meta.txt——"哪个节点不存在"本身就是信息；
-- 全部输出都落盘，不在界面上堆几 MB 文本。
+设计要点（v3.2.51）：
+- 中文备注要能进文件名（safe_name 允许 CJK），否则"闪屏/花屏"这类分类词全丢；
+- 现场包必须带**屏幕截图**与 **/vendor/etc/displayconfig/*.xml**，这是排查显示问题的第一手证据；
+- 超时的项保留已抓到的内容并标注「超时截断」，不要整项丢；
+- 临时目录用系统 temp（不污染用户的保存目录），完成后校验 zip 非空；
+- 卡片结构：保存目录/备注/分组勾选 → 进度与摘要 → 明细（异常橙色、超时红色）。
 """
 
+import html
+import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import zipfile
 from datetime import datetime
 
-from PyQt5.QtCore import QThread, pyqtSignal, Qt, QTimer
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-                             QLineEdit, QLabel, QCheckBox, QProgressBar,
-                             QFileDialog, QPlainTextEdit)
+from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout,
+                             QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+                             QTextBrowser, QVBoxLayout, QWidget)
 
 import app_config
 import theme
 import toolchain
 import ui_widgets as W
+
 # 背光节点路径与"按顺序试"的命令只有一处定义（显示调试模块），
 # 这里直接复用，免得两边各写一份又走岔
 from tools_display import (ACTUAL_BRIGHTNESS_READ,  # noqa: E402
                            BRIGHTNESS_READ, MAX_BRIGHTNESS_READ)
+
 # (key, 界面名, 文件名, 设备端命令, 超时秒)
-# 命令写成裸的设备端命令，由 build_command() 统一补 adb shell
+# 命令写成裸的设备端命令，由 build_command() 统一补 adb shell；
+# key 在 BINARY_ITEMS 里的条目走二进制通道（screencap 的 PNG 不能被文本化）。
 PACK_ITEMS = [
+    # ---- 基础信息 ----
     ("props", "系统属性", "getprop.txt", "getprop", 30),
     ("props_display", "显示相关属性", "props_display.txt",
      "getprop | grep -i -E 'display|lcm|panel|dsi|backlight'", 20),
     ("dmesg", "内核日志 dmesg", "dmesg.txt", "dmesg", 60),
-    ("logcat", "logcat 全量", "logcat.txt", "logcat -d -v threadtime", 90),
-    ("logcat_crash", "logcat 崩溃", "logcat_crash.txt",
-     "logcat -d -b crash -v threadtime", 45),
-    ("display", "dumpsys display", "dumpsys_display.txt", "dumpsys display", 45),
-    ("sf", "SurfaceFlinger", "dumpsys_surfaceflinger.txt",
-     "dumpsys SurfaceFlinger", 60),
-    ("battery", "电池", "dumpsys_battery.txt", "dumpsys battery", 25),
-    ("input", "输入子系统", "dumpsys_input.txt", "dumpsys input", 45),
-    ("meminfo", "内存", "meminfo.txt", "cat /proc/meminfo", 20),
-    ("interrupts", "中断统计", "interrupts.txt", "cat /proc/interrupts", 20),
     ("cmdline", "内核 cmdline", "cmdline.txt", "cat /proc/cmdline", 15),
     ("mount", "挂载信息", "mount.txt", "mount", 20),
     ("ps", "进程列表", "ps.txt", "ps -A", 30),
+    ("meminfo", "内存", "meminfo.txt", "cat /proc/meminfo", 20),
+    ("interrupts", "中断统计", "interrupts.txt", "cat /proc/interrupts", 20),
+    # ---- 显示相关 ----
+    ("display", "dumpsys display", "dumpsys_display.txt", "dumpsys display", 45),
+    ("sf", "SurfaceFlinger", "dumpsys_surfaceflinger.txt",
+     "dumpsys SurfaceFlinger", 60),
+    ("sf_latency", "SF 帧耗时", "dumpsys_sf_latency.txt",
+     "dumpsys SurfaceFlinger --latency", 40),
     ("sysfs_display", "显示/背光节点", "sysfs_display.txt",
      "ls -l /sys/class/display/ /sys/class/backlight/ /sys/class/leds/", 20),
     # 背光节点路径跟平台有关：panel0-backlight（通用/高通）或
@@ -62,15 +66,45 @@ PACK_ITEMS = [
      "echo '--- max_brightness ---'; " + MAX_BRIGHTNESS_READ + "; "
      "echo '--- actual_brightness ---'; " + ACTUAL_BRIGHTNESS_READ + "; "
      "echo '--- settings ---'; settings get system screen_brightness", 20),
-    ("gpio", "GPIO 状态", "gpio.txt", "cat /d/gpio", 20),
     ("wm", "分辨率/密度", "wm.txt", "wm size; wm density", 20),
+    ("gpio", "GPIO 状态", "gpio.txt", "cat /d/gpio", 20),
+    ("screenshot", "屏幕截图", "screenshot.png", "screencap -p", 25),
+    ("vendor_display", "显示配置 XML", "vendor_displayconfig.txt",
+     "ls -l /vendor/etc/displayconfig/; "
+     "cat /vendor/etc/displayconfig/*.xml", 25),
+    # ---- 日志与状态 ----
+    ("logcat", "logcat 全量", "logcat.txt", "logcat -d -v threadtime", 90),
+    ("logcat_crash", "logcat 崩溃", "logcat_crash.txt",
+     "logcat -d -b crash -v threadtime", 45),
+    ("battery", "电池", "dumpsys_battery.txt", "dumpsys battery", 25),
+    ("input", "输入子系统", "dumpsys_input.txt", "dumpsys input", 45),
+    ("thermal", "温度服务", "dumpsys_thermalservice.txt",
+     "dumpsys thermalservice", 25),
 ]
 
+#: 按界面分组显示（key 必须覆盖 PACK_ITEMS 全部条目）
+GROUP_ORDER = [
+    ("基础信息", ["props", "props_display", "dmesg", "cmdline",
+                  "mount", "ps", "meminfo", "interrupts"]),
+    ("显示相关", ["display", "sf", "sf_latency", "sysfs_display", "brightness",
+                  "wm", "gpio", "screenshot", "vendor_display"]),
+    ("日志与状态", ["logcat", "logcat_crash", "battery", "input", "thermal"]),
+]
+
+#: 这些项走二进制通道（PNG 不能按文本写）
+BINARY_ITEMS = {"screenshot"}
+
 DEFAULT_ON = {"props", "props_display", "dmesg", "logcat", "logcat_crash",
-              "display", "sf", "battery", "sysfs_display", "brightness", "wm"}
+              "display", "sf", "battery", "sysfs_display", "brightness", "wm",
+              "screenshot", "vendor_display", "thermal"}
+
+#: 现场包目录默认保留多少个
+KEEP_PACKS = 30
 
 # 这些命令带管道/分号，必须整体交给设备端 shell 解析
 _SHELL_CHARS = re.compile(r"[|><&;]")
+# 文件名白名单：保留中英文、数字和常见符号（原来只留 ASCII，中文备注会被整个丢掉）
+_BAD_NAME_CHARS = re.compile(r"[^0-9A-Za-z\u4e00-\u9fff._()（）-]+")
 
 
 def build_command(device_command, serial=None):
@@ -90,24 +124,68 @@ def build_command(device_command, serial=None):
 
 
 def safe_name(text, fallback="device"):
-    """型号/序列号里可能有空格、斜杠、冒号，不能直接当文件名。"""
-    cleaned = re.sub(r"[^0-9A-Za-z._-]+", "_", (text or "").strip())
-    return cleaned.strip("_") or fallback
+    """型号/序列号/备注里可能有空格、斜杠、冒号或中文，转成安全的文件名片段。
+
+    中文要保留（备注常写"闪屏/花屏/ESD"），空格与其它符号统一转成 '-'。
+    """
+    cleaned = _BAD_NAME_CHARS.sub("-", (text or "").strip())
+    cleaned = re.sub(r"-{2,}", "-", cleaned).strip("-._")
+    return cleaned or fallback
+
+
+def format_summary(summary):
+    """把一次抓取的结果整理成可直接贴进 JIRA 的短文本。"""
+    if not summary:
+        return ""
+    lines = [
+        "时间：{}".format(summary.get("time", "")),
+        "设备：{} / {}".format(summary.get("model", "-"), summary.get("serial", "-")),
+        "工具：DisplayTools {}".format(summary.get("version", "")),
+        "现场包：{}（{:.1f} MB）".format(
+            summary.get("name", "-"), float(summary.get("bytes", 0)) / (1024.0 * 1024)),
+        "结果：成功 {} · 异常 {} · 超时 {}".format(
+            summary.get("ok", 0), summary.get("warn", 0), summary.get("timeout", 0)),
+    ]
+    problems = summary.get("problems") or []
+    if problems:
+        lines.append("异常项：" + "、".join(problems))
+    return "\n".join(lines)
+
+
+def prune_packs(directory, keep=KEEP_PACKS):
+    """只保留最近 keep 个现场包；返回删掉的个数。"""
+    try:
+        names = [n for n in os.listdir(directory) if n.lower().endswith(".zip")]
+    except OSError:
+        return 0
+    if len(names) <= keep:
+        return 0
+    paths = [os.path.join(directory, n) for n in names]
+    paths.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    removed = 0
+    for path in paths[keep:]:
+        try:
+            os.remove(path)
+            removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 class Collector(QThread):
     """逐个执行抓取项；单项失败不中断，结果全部回传给界面。"""
 
     step = pyqtSignal(int, int, str)            # 已完成数, 总数, 当前项名
-    line = pyqtSignal(str, str)                 # 级别(ok/warn), 文本
+    line = pyqtSignal(str, str)                 # 级别(ok/warn/timeout), 文本
     finished_pack = pyqtSignal(bool, str)       # 成功?, 结果路径或错误
 
     def __init__(self, items, out_dir, note="", serial=None, parent=None):
-        super().__init__(parent)
+        super(Collector, self).__init__(parent)
         self.items = items                       # [(key, label, filename, cmd, timeout)]
         self.out_dir = out_dir
         self.note = note
         self.serial = serial
+        self.summary = {}
         self._stop = False
         self._process = None
 
@@ -116,66 +194,85 @@ class Collector(QThread):
         from command_runner import kill_process_tree
         kill_process_tree(self._process)
 
-    def run(self):
-        tmp_dir = os.path.join(
-            self.out_dir,
-            "_sitepack_tmp_{}".format(datetime.now().strftime("%H%M%S%f")))
-        try:
-            os.makedirs(tmp_dir, exist_ok=True)
-        except Exception as exc:                           # noqa: BLE001
-            self.finished_pack.emit(False, "无法创建临时目录：{}".format(exc))
-            return
+    # ---------- 主流程 ----------
 
+    def run(self):
+        tmp_dir = tempfile.mkdtemp(prefix="displaytools_sitepack_")
         meta = []
-        collected = 0
+        results = []
         total = len(self.items)
-        for index, (key, label, filename, command, timeout) in enumerate(self.items, 1):
+        try:
+            for index, (key, label, filename, command, timeout) in enumerate(self.items, 1):
+                if self._stop:
+                    self.finished_pack.emit(False, "已取消")
+                    return
+                self.step.emit(index - 1, total, label)
+                started = datetime.now()
+                if key in BINARY_ITEMS:
+                    exit_code, payload = self._run_binary(key, timeout)
+                    elapsed = (datetime.now() - started).total_seconds()
+                    if exit_code == 0 and payload:
+                        try:
+                            with open(os.path.join(tmp_dir, filename), "wb") as handle:
+                                handle.write(payload)
+                        except Exception as exc:               # noqa: BLE001
+                            self.line.emit("warn", "{} 写入失败：{}".format(label, exc))
+                            continue
+                        size = len(payload)
+                        meta.append((label, filename, command, exit_code, elapsed, size))
+                        results.append((label, "ok", ""))
+                        self.line.emit("ok", "{} · {:.0f} KB · {:.1f}s".format(
+                            label, size / 1024.0, elapsed))
+                    else:
+                        detail = payload if isinstance(payload, str) else "截图失败"
+                        meta.append((label, filename, command, exit_code, elapsed, 0))
+                        level = "timeout" if exit_code == -9 else "warn"
+                        results.append((label, level, detail))
+                        self.line.emit(level, "{} · {}".format(label, detail))
+                    continue
+
+                exit_code, output = self._run_one(
+                    build_command(command, self.serial), timeout)
+                elapsed = (datetime.now() - started).total_seconds()
+                try:
+                    with open(os.path.join(tmp_dir, filename), "w",
+                              encoding="utf-8", errors="replace") as handle:
+                        handle.write(output or "")
+                except Exception as exc:                       # noqa: BLE001
+                    self.line.emit("warn", "{} 写入失败：{}".format(label, exc))
+                    continue
+                ok = exit_code == 0 and bool((output or "").strip())
+                level = "ok" if ok else ("timeout" if exit_code == -9 else "warn")
+                meta.append((label, filename, command, exit_code, elapsed,
+                             len(output or "")))
+                results.append((label, level,
+                                "" if ok else "退出码 {}".format(exit_code)))
+                self.line.emit(level, "{} · {} 行 · {:.1f}s{}".format(
+                    label, len((output or "").splitlines()), elapsed,
+                    "" if ok else "（退出码 {}，可能该平台不支持）".format(exit_code)))
+
+            self._write_manifest(tmp_dir, meta, results)
+            self._write_meta(os.path.join(tmp_dir, "meta.txt"),
+                             self.out_dir, self.note, self.serial, meta)
             if self._stop:
                 self.finished_pack.emit(False, "已取消")
-                _cleanup(tmp_dir)
                 return
-            self.step.emit(index - 1, total, label)
-            started = datetime.now()
-            exit_code, output = self._run_one(build_command(command, self.serial),
-                                              timeout)
-            elapsed = (datetime.now() - started).total_seconds()
-            try:
-                with open(os.path.join(tmp_dir, filename), "w",
-                          encoding="utf-8", errors="replace") as handle:
-                    handle.write(output or "")
-            except Exception as exc:                       # noqa: BLE001
-                self.line.emit("warn", "{} 写入失败：{}".format(label, exc))
-                continue
-            collected += 1
-            ok = exit_code == 0 and bool((output or "").strip())
-            meta.append((label, filename, command, exit_code, elapsed,
-                         len(output or "")))
-            self.line.emit("ok" if ok else "warn",
-                           "{} · {} 行 · {:.1f}s{}".format(
-                               label, len((output or "").splitlines()), elapsed,
-                               "" if ok else "（退出码 {}，可能该平台不支持）".format(exit_code)))
-
-        meta_path = os.path.join(tmp_dir, "meta.txt")
-        self._meta_rows = meta
-        self._write_meta(meta_path, self.out_dir, self.note, self.serial)
-        if self._stop:
-            self.finished_pack.emit(False, "已取消")
-            _cleanup(tmp_dir)
-            return
-        try:
             pack_path = self._zip(tmp_dir)
-        except Exception as exc:                           # noqa: BLE001
-            self.finished_pack.emit(False, "打包失败：{}".format(exc))
-            _cleanup(tmp_dir)
-            return
-        _cleanup(tmp_dir)
-        self.step.emit(total, total, "完成")
-        self.finished_pack.emit(True, pack_path)
+            if pack_path is None:
+                self.finished_pack.emit(False, "打包后校验失败：包是空的")
+                return
+            self.summary = self._build_summary(pack_path, results)
+            self.step.emit(total, total, "完成")
+            self.finished_pack.emit(True, pack_path)
+        except Exception as exc:                               # noqa: BLE001
+            self.finished_pack.emit(False, "抓取失败：{}".format(exc))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    # ---------- 内部 ----------
+    # ---------- 单条命令 ----------
 
     def _run_one(self, command, timeout):
-        """执行一条命令，返回 (exit_code, 文本)。"""
+        """执行一条命令，返回 (exit_code, 文本)。超时也带回已抓到的内容。"""
         try:
             self._process = subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -186,13 +283,47 @@ class Collector(QThread):
         except subprocess.TimeoutExpired:
             from command_runner import kill_process_tree
             kill_process_tree(self._process)
-            return -1, "[超时] {}s 未返回".format(timeout)
-        except Exception as exc:                           # noqa: BLE001
+            partial = b""
+            try:
+                partial, _ = self._process.communicate(timeout=5)
+            except Exception:                                  # noqa: BLE001
+                pass
+            text = re.sub(r"\r+\n", "\n", (partial or b"").decode(errors="replace"))
+            return -9, text + "\n[超时截断：{}s 未跑完，以上为已抓到的部分]".format(timeout)
+        except Exception as exc:                               # noqa: BLE001
             return -1, "[错误] {}".format(exc)
         finally:
             self._process = None
 
+    def _adb_args(self):
+        adb = toolchain.exe_path("adb")
+        if self.serial:
+            return [adb, "-s", self.serial]
+        return [adb] + toolchain.serial_args()
+
+    def _run_binary(self, key, timeout):
+        """二进制抓取（目前只有 screencap）。返回 (exit_code, bytes|错误文本)。"""
+        if key != "screenshot":
+            return -1, "不支持的二进制项：{}".format(key)
+        args = self._adb_args() + ["exec-out", "screencap", "-p"]
+        try:
+            completed = subprocess.run(args, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return -9, "截图超时（{}s）".format(timeout)
+        except Exception as exc:                               # noqa: BLE001
+            return -1, "截图失败：{}".format(exc)
+        data = completed.stdout or b""
+        if completed.returncode != 0 or not data.startswith(b"\x89PNG"):
+            detail = (completed.stderr or b"").decode(errors="replace")[:120]
+            return (completed.returncode or -1), "截图失败：{}".format(
+                detail or "设备无权限")
+        return 0, data
+
+    # ---------- 打包 ----------
+
     def _zip(self, tmp_dir):
+        """打包并校验；空包返回 None（不生成垃圾 zip）。"""
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         model = safe_name(self._read_device("ro.product.model"), "device")
         serial = self.serial or self._read_device("ro.serialno")
@@ -200,10 +331,43 @@ class Collector(QThread):
         name = "{}_{}{}_{}.zip".format(model, safe_name(serial, "noserial"),
                                        suffix, stamp)
         path = os.path.join(self.out_dir, name)
+        entries = [entry for entry in sorted(os.listdir(tmp_dir))
+                   if os.path.isfile(os.path.join(tmp_dir, entry))]
+        if len(entries) <= 1:                     # 只有 manifest / meta ⇒ 空包
+            return None
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-            for entry in sorted(os.listdir(tmp_dir)):
+            for entry in entries:
                 archive.write(os.path.join(tmp_dir, entry), entry)
+        try:
+            with zipfile.ZipFile(path) as check:
+                if len(check.namelist()) != len(entries):
+                    os.remove(path)
+                    return None
+        except Exception:                                      # noqa: BLE001
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
         return path
+
+    def _build_summary(self, path, results):
+        problems = ["{}（{}）".format(label, detail or "异常")
+                    for label, level, detail in results
+                    if level in ("warn", "timeout")]
+        return {
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "model": self._read_device("ro.product.model") or "-",
+            "serial": self.serial or self._read_device("ro.serialno") or "-",
+            "version": theme.APP_VERSION,
+            "path": path,
+            "name": os.path.basename(path),
+            "bytes": os.path.getsize(path) if os.path.isfile(path) else 0,
+            "ok": sum(1 for _label, level, _d in results if level == "ok"),
+            "warn": sum(1 for _label, level, _d in results if level == "warn"),
+            "timeout": sum(1 for _label, level, _d in results if level == "timeout"),
+            "problems": problems,
+        }
 
     def _read_device(self, prop):
         try:
@@ -212,10 +376,41 @@ class Collector(QThread):
                 shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 timeout=10).stdout.decode(errors="replace")
             return out.strip()
-        except Exception:                                  # noqa: BLE001
+        except Exception:                                      # noqa: BLE001
             return ""
 
-    def _write_meta(self, path, out_dir, note, serial):
+    # ---------- 清单文件 ----------
+
+    def _write_manifest(self, tmp_dir, meta, results):
+        """机器可读的清单：项 / 文件 / 命令 / 退出码 / 耗时 / 级别。"""
+        levels = {label: level for label, level, _detail in results}
+        items = []
+        for label, filename, command, code, elapsed, size in meta:
+            items.append({
+                "label": label,
+                "file": filename,
+                "command": "adb shell {}".format(command),
+                "exit_code": code,
+                "elapsed": round(elapsed, 2),
+                "bytes": size,
+                "level": levels.get(label, "warn"),
+            })
+        payload = {
+            "tool": "DisplayTools",
+            "version": theme.APP_VERSION,
+            "created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "serial": self.serial or self._read_device("ro.serialno"),
+            "note": self.note,
+            "items": items,
+        }
+        try:
+            with open(os.path.join(tmp_dir, "manifest.json"), "w",
+                      encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
+        except Exception:                                      # noqa: BLE001
+            pass
+
+    def _write_meta(self, path, out_dir, note, serial, meta):
         device_serial = serial or self._read_device("ro.serialno")
         lines = [
             "# DisplayTools 现场包",
@@ -232,37 +427,35 @@ class Collector(QThread):
                      "ro.hardware", "ro.board.platform"):
             lines.append("{:<28} {}".format(prop, self._read_device(prop) or "(空)"))
         lines += ["", "## 抓取清单", ""]
-        lines.append("{:<18} {:<26} {:>6} {:>7} {:>9}".format(
+        lines.append("{:<18} {:<26} {:>6} {:>8} {:>9}".format(
             "项目", "文件", "退出码", "耗时(s)", "字节数"))
-        for label, filename, command, code, elapsed, size in self._meta_rows:
-            lines.append("{:<18} {:<26} {:>6} {:>7.1f} {:>9}".format(
+        for label, filename, command, code, elapsed, size in meta:
+            lines.append("{:<18} {:<26} {:>6} {:>8.1f} {:>9}".format(
                 label, filename, code, elapsed, size))
         lines += ["", "## 命令原文"]
-        for label, filename, command, *_rest in self._meta_rows:
+        for label, _filename, command, *_rest in meta:
             lines.append("{:<18} adb shell {}".format(label, command))
         try:
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("\n".join(lines) + "\n")
-        except Exception:                                  # noqa: BLE001
+        except Exception:                                      # noqa: BLE001
             pass
-
-
-def _cleanup(tmp_dir):
-    try:
-        for entry in os.listdir(tmp_dir):
-            os.remove(os.path.join(tmp_dir, entry))
-        os.rmdir(tmp_dir)
-    except Exception:                                      # noqa: BLE001
-        pass
 
 
 class SitePackSection(QWidget):
     """现场包抓取区。"""
 
     def __init__(self, parent=None):
-        super().__init__(parent)
+        super(SitePackSection, self).__init__(parent)
         self._collector = None
+        self._queue = []
+        self._last_summary = {}
+        self._group_counters = []
+        self._total_selected = 0
+        self._estimated_seconds = 0
+        self.boxes = {}
         self._build_ui()
+        self._refresh_counts()
 
     # ---------- 界面 ----------
 
@@ -276,15 +469,14 @@ class SitePackSection(QWidget):
 
     def _build_main_card(self):
         card = W.Card("一键抓取现场包")
-        hint = W.heading(
-            "出问题时点一下：属性 / dmesg / logcat（含崩溃）/ dumpsys / "
-            "显示节点 / 中断 一次性抓全，打包成 zip 直接发给屏厂或贴问题单。")
-        card.add(hint)
+        card.setToolTip(
+            "出问题时点一下：属性 / dmesg / logcat（含崩溃）/ dumpsys / 显示节点 / "
+            "截图 / 显示配置 XML 一次性抓全，打包成 zip 直接发给屏厂或贴问题单。")
 
         row = card.add_row()
         row.addWidget(W.field_label("保存到", card))
         self.out_edit = QLineEdit(card)
-        self.out_edit.setMinimumHeight(30)
+        self.out_edit.setMinimumHeight(28)
         self.out_edit.setText(app_config.config().get("sitepack_dir", ""))
         self.out_edit.setPlaceholderText("默认保存到 exe 同目录的 sitepack 文件夹")
         row.addWidget(self.out_edit, 1)
@@ -294,41 +486,68 @@ class SitePackSection(QWidget):
         open_btn = W.soft_button("打开目录", "folder", card)
         open_btn.clicked.connect(self._open_dir)
         row.addWidget(open_btn)
+        self.all_devices_check = QCheckBox("每台设备", card)
+        self.all_devices_check.setToolTip(
+            "多设备工位用：对每台已连接设备分别抓一次，文件名带各自序列号；"
+            "某台失败会继续下一台")
+        row.addWidget(self.all_devices_check)
 
         note_row = card.add_row()
         note_row.addWidget(W.field_label("备注", card))
-        self.note_edit = QLineEdit(card)
-        self.note_edit.setMinimumHeight(30)
-        self.note_edit.setPlaceholderText("可选，会拼进文件名，例如 闪屏 / 花屏 / ESD")
-        note_row.addWidget(self.note_edit, 1)
+        self.note_combo = QComboBox(card)
+        self.note_combo.setEditable(True)
+        self.note_combo.setMinimumHeight(28)
+        self.note_combo.lineEdit().setPlaceholderText(
+            "可选，会拼进文件名，例如 闪屏 / 花屏 / ESD")
+        for text in app_config.config().get("sitepack_notes", []) or []:
+            self.note_combo.addItem(text)
+        self.note_combo.setCurrentText("")
+        note_row.addWidget(self.note_combo, 1)
+        clear_note = W.soft_button("清空", None, card)
+        clear_note.setToolTip("清空备注")
+        clear_note.clicked.connect(lambda: self.note_combo.setCurrentText(""))
+        note_row.addWidget(clear_note)
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(4)
-        self.boxes = {}
-        for index, (key, label, _filename, _command, _timeout) in enumerate(PACK_ITEMS):
-            box = QCheckBox(label, card)
-            box.setChecked(key in DEFAULT_ON)
-            box.setToolTip("adb shell {}".format(_command))
-            self.boxes[key] = box
-            grid.addWidget(box, index // 4, index % 4)
-        for col in range(4):
-            grid.setColumnStretch(col, 1)
-        card.add_layout(grid)
+        for title, keys in GROUP_ORDER:
+            head = QHBoxLayout()
+            head.setContentsMargins(0, 6, 0, 0)     # 组与组之间留一点呼吸
+            head.setSpacing(6)
+            head.addWidget(W.heading(title, card))
+            head.addStretch()
+            counter = W.heading("", card)
+            counter.setStyleSheet(
+                "color:%s;background:transparent;font-size:11px;" % theme.TEXT_FAINT)
+            head.addWidget(counter)
+            self._group_counters.append(counter)
+            card.add_layout(head)
+
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(10)
+            grid.setVerticalSpacing(2)
+            for index, key in enumerate(keys):
+                item = next((i for i in PACK_ITEMS if i[0] == key), None)
+                if item is None:
+                    continue
+                box = QCheckBox(item[1], card)
+                box.setChecked(key in DEFAULT_ON)
+                box.setToolTip("{}\n超时：{}s\n{}".format(
+                    item[1], item[4], "adb shell " + item[3]))
+                box.toggled.connect(self._refresh_counts)
+                self.boxes[key] = box
+                grid.addWidget(box, index // 4, index % 4)
+            for col in range(4):
+                grid.setColumnStretch(col, 1)
+            card.add_layout(grid)
 
         actions = card.add_row()
         self.start_btn = W.accent_button("开始抓取", "package", card)
-        self.start_btn.setMinimumWidth(120)
+        self.start_btn.setMinimumWidth(110)
         self.start_btn.clicked.connect(self.start)
         actions.addWidget(self.start_btn)
         self.stop_btn = W.danger_button("取消", None, card)
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop)
         actions.addWidget(self.stop_btn)
-        self.all_devices_check = QCheckBox("每台在线设备各抓一份", card)
-        self.all_devices_check.setToolTip(
-            "多设备工位用：对每台已连接设备分别抓一次，文件名带各自序列号")
-        actions.addWidget(self.all_devices_check)
         self.select_all = W.soft_button("全选", None, card)
         self.select_all.clicked.connect(lambda: self._check_all(True))
         actions.addWidget(self.select_all)
@@ -336,6 +555,10 @@ class SitePackSection(QWidget):
         self.select_none.clicked.connect(lambda: self._check_all(False))
         actions.addWidget(self.select_none)
         actions.addStretch()
+        self.estimate_label = W.heading("", card)
+        self.estimate_label.setStyleSheet(
+            "color:%s;background:transparent;font-size:11px;" % theme.TEXT_FAINT)
+        actions.addWidget(self.estimate_label)
         return card
 
     def _build_progress_card(self):
@@ -347,23 +570,70 @@ class SitePackSection(QWidget):
         self.progress.setTextVisible(True)
         card.add(self.progress)
 
+        status_row = card.add_row()
         self.status_label = W.heading("就绪", card)
-        card.add(self.status_label)
+        self.status_label.setWordWrap(False)
+        status_row.addWidget(self.status_label)
+        self.summary_label = W.heading("", card)
+        self.summary_label.setWordWrap(False)
+        self.summary_label.setStyleSheet(
+            "color:%s;background:transparent;font-size:11px;" % theme.TEXT_MUTED)
+        status_row.addWidget(self.summary_label)
+        status_row.addStretch()
 
-        self.detail = QPlainTextEdit(card)
+        self.open_zip_btn = W.soft_button("打开 ZIP", "download", card)
+        self.open_zip_btn.setToolTip("打开这次生成的现场包")
+        self.open_zip_btn.clicked.connect(self._open_last_zip)
+        self.open_zip_btn.setEnabled(False)
+        status_row.addWidget(self.open_zip_btn)
+
+        self.copy_summary_btn = W.soft_button("复制摘要", "copy", card)
+        self.copy_summary_btn.setToolTip("把结果摘要复制到剪贴板（可直接贴 JIRA）")
+        self.copy_summary_btn.clicked.connect(self._copy_summary)
+        self.copy_summary_btn.setEnabled(False)
+        status_row.addWidget(self.copy_summary_btn)
+
+        self.detail = QTextBrowser(card)
         self.detail.setObjectName("logView")
         self.detail.setReadOnly(True)
+        self.detail.setOpenExternalLinks(False)
         self.detail.setFont(theme.mono_font(9))
         self.detail.setPlaceholderText("抓取明细会显示在这里…")
-        self.detail.setMinimumHeight(120)
+        self.detail.setMinimumHeight(90)
         card.add(self.detail, 1)
         return card
 
-    # ---------- 交互 ----------
+    # ---------- 勾选 / 预估 ----------
 
     def _check_all(self, checked):
         for box in self.boxes.values():
             box.setChecked(checked)
+
+    def _refresh_counts(self):
+        """每组右侧显示「已选 n/m」，操作行右侧显示预估的项数与最慢单项。"""
+        selected = 0
+        slowest = 0
+        for title, keys in GROUP_ORDER:
+            boxes = [self.boxes[k] for k in keys if k in self.boxes]
+            chosen = [b for b in boxes if b.isChecked()]
+            selected += len(chosen)
+            for key in keys:
+                box = self.boxes.get(key)
+                if box is not None and box.isChecked():
+                    timeout = next((i[4] for i in PACK_ITEMS if i[0] == key), 0)
+                    slowest = max(slowest, timeout)
+        for counter, (_title, keys) in zip(self._group_counters, GROUP_ORDER):
+            boxes = [self.boxes[k] for k in keys if k in self.boxes]
+            counter.setText("{}/{}".format(
+                sum(1 for b in boxes if b.isChecked()), len(boxes)))
+        self._total_selected = selected
+        self._estimated_seconds = slowest
+        if selected:
+            self.estimate_label.setText("已选 {} 项 · 最慢单项 {}s".format(selected, slowest))
+        else:
+            self.estimate_label.setText("未选中任何项")
+
+    # ---------- 目录 ----------
 
     def _target_dir(self):
         path = self.out_edit.text().strip()
@@ -383,6 +653,36 @@ class SitePackSection(QWidget):
         os.makedirs(path, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
+    def _open_last_zip(self):
+        from PyQt5.QtCore import QUrl
+        from PyQt5.QtGui import QDesktopServices
+        path = (self._last_summary or {}).get("path")
+        if path and os.path.isfile(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        else:
+            self._toast("还没生成现场包", "warning")
+
+    # ---------- 备注历史 ----------
+
+    def _remember_note(self, note):
+        note = (note or "").strip()
+        if not note:
+            return
+        notes = [n for n in (app_config.config().get("sitepack_notes", []) or [])
+                 if n != note]
+        notes.insert(0, note)
+        notes = notes[:5]
+        app_config.config().update(sitepack_notes=notes)
+        current = self.note_combo.currentText()
+        self.note_combo.blockSignals(True)
+        self.note_combo.clear()
+        for text in notes:
+            self.note_combo.addItem(text)
+        self.note_combo.setCurrentText(current)
+        self.note_combo.blockSignals(False)
+
+    # ---------- 抓取 ----------
+
     def selected_items(self):
         return [item for item in PACK_ITEMS if self.boxes[item[0]].isChecked()]
 
@@ -396,18 +696,23 @@ class SitePackSection(QWidget):
         out_dir = self._target_dir()
         try:
             os.makedirs(out_dir, exist_ok=True)
-        except Exception as exc:                           # noqa: BLE001
+        except Exception as exc:                               # noqa: BLE001
             self._toast("目录不可用：{}".format(exc), "error")
             return
+        note = self.note_combo.currentText().strip()
         app_config.config().update(sitepack_dir=self.out_edit.text().strip())
+        if note:
+            self._remember_note(note)
 
         self.detail.clear()
         self.progress.setValue(0)
+        self.summary_label.setText("")
+        self.open_zip_btn.setEnabled(False)
+        self.copy_summary_btn.setEnabled(False)
         self.status_label.setText("开始抓取…")
         self._set_busy(True)
 
-        collector = Collector(items, out_dir, self.note_edit.text(),
-                              serial=self._target_serial())
+        collector = Collector(items, out_dir, note, serial=self._target_serial())
         collector.step.connect(self._on_step)
         collector.line.connect(self._on_line)
         collector.finished_pack.connect(self._on_finished)
@@ -415,19 +720,21 @@ class SitePackSection(QWidget):
         collector.start()
 
     def _target_serial(self):
-        """勾了「每台设备各抓一份」就逐台抓，否则只抓当前选中的那台。
+        """勾了「每台设备」就逐台抓，否则只抓当前选中的那台。
 
         返回 None 表示用 adb 默认设备（唯一设备时就是它）。
         """
         if not self.all_devices_check.isChecked():
+            self._queue = []
             return toolchain.selected_serial() or None
-        if not getattr(self, "_queue", None):
+        if not self._queue:
             devices = toolchain.online_devices()
             if not devices:
                 return toolchain.selected_serial() or None
             self._queue = list(devices)
-            self.detail.appendPlainText(
+            self.detail.append(
                 "多设备模式：{} 台（{}）".format(len(self._queue), "、".join(self._queue)))
+            self._queue_total = len(self._queue)
         return self._queue[0]
 
     def stop(self):
@@ -446,43 +753,82 @@ class SitePackSection(QWidget):
     def _on_step(self, done, total, label):
         percent = int(done * 100 / total) if total else 0
         self.progress.setValue(percent)
-        self.status_label.setText("({}/{}) {}".format(done + 1, total, label))
+        queue_total = getattr(self, "_queue_total", 0) or 0
+        device_part = ""
+        if queue_total > 1 and self._queue:
+            device_part = "第 {}/{} 台 · ".format(
+                queue_total - len(self._queue) + 1, queue_total)
+        self.status_label.setText("({}{}/{}) {}".format(
+            device_part, done + 1, total, label))
 
     def _on_line(self, level, text):
-        prefix = "✓" if level == "ok" else "!"
-        self.detail.appendPlainText("{} {}".format(prefix, text))
+        color = {"ok": theme.TEXT, "warn": theme.WARNING,
+                 "timeout": theme.DANGER}.get(level, theme.TEXT)
+        mark = {"ok": "✓", "warn": "!", "timeout": "⏱"}.get(level, "·")
+        self.detail.append(
+            '<span style="color:{}">{} {}</span>'.format(
+                color, mark, html.escape(text)))
 
     def _on_finished(self, ok, path):
-        # 多设备模式：一台抓完接着抓下一台
-        queue = getattr(self, "_queue", None)
+        # 多设备模式：一台抓完接着抓下一台（失败的也继续，最后汇总）
+        queue = self._queue
         if queue:
             finished = getattr(self._collector, "serial", None)
             if finished and finished in queue:
                 queue.remove(finished)
-            else:
+            elif queue:
                 queue.pop(0)
-            if queue and ok:
-                self.detail.appendPlainText(
-                    "\n--- 继续抓下一台：{} ---".format(queue[0]))
+            if queue:
+                self.detail.append(
+                    '<span style="color:{}">--- 继续抓下一台：{} ---</span>'.format(
+                        theme.TEXT_MUTED, html.escape(queue[0])))
                 self._collector = None
                 QTimer.singleShot(200, self.start)
                 return
-            self._queue = None
+            self._queue = []
+            self._queue_total = 0
 
         self._set_busy(False)
+        summary = getattr(self._collector, "summary", None) or {}
+        self._collector = None
         if ok:
             self.progress.setValue(100)
-            size = os.path.getsize(path) / 1024.0 if os.path.isfile(path) else 0
-            self.status_label.setText("完成：{}（{:.0f} KB）".format(
-                os.path.basename(path), size))
-            self.detail.appendPlainText("\n现场包：{}".format(path))
+            self._last_summary = summary
+            self.summary_label.setText(
+                "✓ {} · ! {} · ⏱ {}".format(
+                    summary.get("ok", 0), summary.get("warn", 0),
+                    summary.get("timeout", 0)))
+            self.open_zip_btn.setEnabled(True)
+            self.copy_summary_btn.setEnabled(True)
+            size_mb = float(summary.get("bytes", 0)) / (1024.0 * 1024)
+            self.status_label.setText("完成：{}（{:.1f} MB）".format(
+                os.path.basename(path), size_mb))
+            self.detail.append(
+                '<span style="color:{}">现场包：{}</span>'.format(
+                    theme.SUCCESS, html.escape(path)))
+            removed = prune_packs(os.path.dirname(path))
+            if removed:
+                self.detail.append(
+                    '<span style="color:{}">已清理 {} 个旧现场包（保留最近 {} 个）</span>'.format(
+                        theme.TEXT_FAINT, removed, KEEP_PACKS))
             self._toast("现场包已生成：{}".format(os.path.basename(path)), "success", 4200)
-            self._last_pack = path
         else:
             self.status_label.setText("未完成：{}".format(path))
-            self.detail.appendPlainText("\n[未完成] {}".format(path))
+            self.detail.append(
+                '<span style="color:{}">[未完成] {}</span>'.format(
+                    theme.DANGER, html.escape(str(path))))
             self._toast("现场包未生成：{}".format(path), "warning", 3600)
-        self._collector = None
+
+    # ---------- 摘要 ----------
+
+    def _copy_summary(self):
+        text = format_summary(self._last_summary)
+        if not text:
+            self._toast("还没有可复制的摘要", "warning")
+            return
+        from PyQt5.QtWidgets import QApplication
+        QApplication.clipboard().setText(text)
+        self._toast("摘要已复制到剪贴板", "success")
 
     def _toast(self, message, kind="info", duration=2200):
         window = self.window()

@@ -150,7 +150,59 @@
 
 ```powershell
 .venv\Scripts\python.exe _analysis_artifacts\sitepack_analysis\probe_sitepack_layout.py
+.venv\Scripts\python.exe _analysis_artifacts\sitepack_analysis\render_sitepack.py
 ```
 
-输出：两张卡的最小尺寸与几何、全部勾选框位置、18 项清单（文件名/超时/命令）、
-`safe_name` 对中文的实测结果，并生成 `devtools/shots_sitepack/sitepack.png`。
+输出：两张卡的最小尺寸与几何、全部勾选框位置、抓取项清单（文件名/超时/命令）、
+`safe_name` 对中文的实测结果，并生成 `devtools/shots_sitepack/sitepack.png`
+与改造后的 `sitepack_v351.png`。
+
+---
+
+## 8. 实现记录（2026-12-10，P0/P1/P2 全部落地，待发版）
+
+### 8.1 代码改动
+
+| 编号 | 结论 | 实现 |
+| --- | --- | --- |
+| P0-1 | 中文备注丢失 | `safe_name()` 白名单加入 `\u4e00-\u9fff` 与全角括号；空格转 `-`；实测 `闪屏`→`闪屏`、`花屏 竖线`→`花屏-竖线`、`ESD/闪屏:1`→`ESD-闪屏-1` |
+| P0-2 | 没截图 | 新增 `screenshot` 项（`screencap -p`，25s，默认开），走**二进制通道**（`adb exec-out` 直读 PNG，不经过文本解码） |
+| P0-3 | 没显示配置 | 新增 `vendor_display` 项：`ls -l /vendor/etc/displayconfig/; cat …/*.xml`（默认开，25s） |
+| P0-3b | 没温度 | 新增 `thermal` 项 `dumpsys thermalservice`（默认开） |
+| P0-4 | 超时丢内容 | 超时先 kill 再 `communicate(timeout=5)` 收回已读内容，末尾追加「[超时截断：Ns 未跑完，以上为已抓到的部分]」，退出码 -9 单独标记 |
+| P0-5 | 临时目录污染 | `tempfile.mkdtemp(prefix="displaytools_sitepack_")`，`finally` 里 `shutil.rmtree` |
+| P1-1 | 勾选不分组 | 三组（基础信息 / 显示相关 / 日志与状态），每组右侧「已选 n/m」，组间留 6px 上边距 |
+| P1-2 | 设备选择位置 | 「每台设备」挪到「保存到」行；多设备时状态行显示「第 i/N 台」，某台失败继续下一台（原来失败即停） |
+| P1-3 | 完成后无摘要 | 进度卡状态行加 `✓/!/⏱` 计数 +「打开 ZIP」「复制摘要」；摘要按 JIRA 习惯给 6 行短文本（时间/设备/工具/包名大小/计数/异常项） |
+| P1-4 | 无预估 | 操作行右侧显示「已选 N 项 · 最慢单项 Ms」 |
+| P1-5 | 备注无历史 | 备注改成可编辑下拉，最近 5 个存 `sitepack_notes` |
+| P1-6 | 明细无颜色 | `QPlainTextEdit` → `QTextBrowser`（QSS 的 `#logView` 同时覆盖两者），异常橙、超时红、正常正文色 |
+| P2-1 | 空包校验 | `_zip()` 校验条目数（≤1 视为空包、删文件返回失败），打包后再打开核对 `namelist()` 数量 |
+| P2-2 | 保留策略 | `prune_packs(dir, keep=30)`，成功后清理并在明细里写一行 |
+| P2-3 | manifest | 新增 `manifest.json`（项/文件/命令/退出码/耗时/字节/级别/备注/SN） |
+| P2-4 | 文案占高度 | 顶部说明收进卡片 tooltip |
+
+抓取项：18 → **22 个**；`screenshot` 进 `BINARY_ITEMS`；默认勾选 14 个。
+
+### 8.2 实测
+
+- 布局：视口 1010×723，主卡 431 + 进度卡 282 = 723 → **一屏放下、无滚动条**；
+- 纯函数：`safe_name` 中文保留、`format_summary` 6 行、`prune_packs(keep=2)` 删 3 留 2；
+- 分组覆盖：22 项全部在 3 个分组里，无重复，`screenshot`/`vendor_display` 均在默认勾选集合；
+- `run_checks.py` **11/11 通过**；selftest **423 → 432 项**（新增 9 条：分组覆盖/不重复/截图与 XML 项/中文文件名/非法字符/摘要/保留策略等）。
+
+### 8.3 踩坑
+
+1. selftest 的 `tmp_dir` 是后面 section 里才创建的局部变量，新加的保留策略用例直接用它 →
+   `UnboundLocalError`；改成自己 `tempfile.mkdtemp()` 并清理。
+2. 明细要着色只能换控件：`QPlainTextEdit` 不支持 HTML；换成 `QTextBrowser` 后 QSS 依旧命中
+   （选择器写成 `QTextBrowser#logView, QPlainTextEdit#logView`）。`append()`/`clear()` 语义一致。
+3. 状态行一开始用「成功 12 · 异常 1 · 超时 1」+ 长状态文案，在 1010px 里被挤成两行；
+   改短计数（`✓ 12 · ! 1 · ⏱ 1`）并关掉 `setWordWrap` 后恢复单行。
+
+### 8.4 待真机验证
+
+- `screencap` 在个别 ROM 上可能返回空/需要权限：失败时明细会写「截图失败：…」但不影响其它项；
+- `/vendor/etc/displayconfig/` 在部分机器上不存在：该项会输出 `ls` 报错文本，属预期；
+- 多设备模式需要至少两台在线设备才能试到（队列逻辑已按「失败也继续」改）。
+

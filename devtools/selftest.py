@@ -1111,8 +1111,9 @@ def main():
         runner.run = original_run
 
     print("\n[11] 现场包抓取项（离线校验命令拼装）")
-    from tools_sitepack import PACK_ITEMS, build_command
-    check("抓取项数量合理", len(PACK_ITEMS) >= 15, str(len(PACK_ITEMS)))
+    from tools_sitepack import (PACK_ITEMS, build_command, safe_name, format_summary,
+                                prune_packs, GROUP_ORDER, BINARY_ITEMS, DEFAULT_ON)
+    check("抓取项数量合理", len(PACK_ITEMS) >= 20, str(len(PACK_ITEMS)))
     check("每项都是 5 元组",
           all(len(item) == 5 for item in PACK_ITEMS),
           str([len(i) for i in PACK_ITEMS]))
@@ -1122,6 +1123,47 @@ def main():
     check("指定序列号时不会出现两个 -s",
           build_command("dmesg", serial="ABC").count("-s") == 1,
           build_command("dmesg", serial="ABC"))
+
+    keys = [item[0] for item in PACK_ITEMS]
+    group_keys = [k for _title, group in GROUP_ORDER for k in group]
+    check("分组覆盖全部抓取项", set(group_keys) == set(keys),
+          str(sorted(set(keys) ^ set(group_keys))))
+    check("分组里没有重复项", len(group_keys) == len(set(group_keys)))
+    check("现场包含屏幕截图（二进制项）",
+          "screenshot" in keys and "screenshot" in BINARY_ITEMS)
+    check("现场包含显示配置 XML",
+          any(k == "vendor_display" and "displayconfig" in item[3]
+              for k in keys for item in PACK_ITEMS if item[0] == k))
+    check("截图与显示 XML 默认勾选",
+          {"screenshot", "vendor_display"} <= DEFAULT_ON)
+    check("中文备注能进文件名",
+          safe_name("闪屏") == "闪屏" and safe_name("花屏 竖线") == "花屏-竖线",
+          "{} / {}".format(safe_name("闪屏"), safe_name("花屏 竖线")))
+    check("文件名非法字符被替换",
+          safe_name("ESD/闪屏:1") == "ESD-闪屏-1", safe_name("ESD/闪屏:1"))
+    summary_text = format_summary({
+        "time": "2026-12-10 10:40:12", "model": "M", "serial": "S",
+        "version": "vX", "name": "a.zip", "bytes": 2 * 1024 * 1024,
+        "ok": 9, "warn": 1, "timeout": 1, "problems": ["B（退出码 1）"],
+    })
+    check("摘要包含结果计数与异常项",
+          "成功 9 · 异常 1 · 超时 1" in summary_text and "B（退出码 1）" in summary_text,
+          summary_text)
+    import tempfile as _tempfile
+    import shutil as _shutil
+    pack_root = _tempfile.mkdtemp(prefix="sitepack_selftest_")
+    pack_dir = os.path.join(pack_root, "packs")
+    os.makedirs(pack_dir, exist_ok=True)
+    import zipfile as _zipfile
+    for index in range(4):
+        path = os.path.join(pack_dir, "p%d.zip" % index)
+        with _zipfile.ZipFile(path, "w") as handle:
+            handle.writestr("a.txt", "x")
+        os.utime(path, (time.time() - index * 60, time.time() - index * 60))
+    removed = prune_packs(pack_dir, keep=2)
+    check("只保留最近的现场包", removed == 2 and len(os.listdir(pack_dir)) == 2,
+          "{} / {}".format(removed, sorted(os.listdir(pack_dir))))
+    _shutil.rmtree(pack_root, ignore_errors=True)
 
     print("\n[12] 日志来源列表（含 dmesg 实时）")
     sources = [log.source_combo.itemText(i) for i in range(log.source_combo.count())]

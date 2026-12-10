@@ -21,9 +21,10 @@ import zipfile
 from datetime import datetime
 
 from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout,
-                             QHBoxLayout, QLabel, QLineEdit, QProgressBar,
-                             QTextBrowser, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog,
+                             QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+                             QLineEdit, QMenu, QMessageBox, QProgressBar,
+                             QSpinBox, QTextBrowser, QVBoxLayout, QWidget)
 
 import app_config
 import theme
@@ -40,6 +41,7 @@ from tools_display import (ACTUAL_BRIGHTNESS_READ,  # noqa: E402
 # key 在 BINARY_ITEMS 里的条目走二进制通道（screencap 的 PNG 不能被文本化）。
 PACK_ITEMS = [
     # ---- 基础信息 ----
+    ("devices", "设备列表", "devices.txt", "adb devices -l", 20),
     ("props", "系统属性", "getprop.txt", "getprop", 30),
     ("props_display", "显示相关属性", "props_display.txt",
      "getprop | grep -i -E 'display|lcm|panel|dsi|backlight'", 20),
@@ -74,10 +76,17 @@ PACK_ITEMS = [
      "cat /vendor/etc/displayconfig/*.xml", 25),
     # ---- 日志与状态 ----
     ("logcat", "logcat 全量", "logcat.txt", "logcat -d -v threadtime", 90),
+    ("logcat_all", "logcat 全部缓冲区", "logcat_all.txt",
+     "logcat -d -v threadtime -b all", 90),
     ("logcat_crash", "logcat 崩溃", "logcat_crash.txt",
      "logcat -d -b crash -v threadtime", 45),
     ("battery", "电池", "dumpsys_battery.txt", "dumpsys battery", 25),
     ("input", "输入子系统", "dumpsys_input.txt", "dumpsys input", 45),
+    ("power", "电源", "dumpsys_power.txt", "dumpsys power", 30),
+    ("gpu", "GPU", "dumpsys_gpu.txt", "dumpsys gpu", 30),
+    ("window", "窗口", "dumpsys_window.txt", "dumpsys window", 45),
+    ("meminfo_service", "dumpsys meminfo", "dumpsys_meminfo.txt",
+     "dumpsys meminfo", 45),
     ("thermal", "温度服务", "dumpsys_thermalservice.txt",
      "dumpsys thermalservice", 25),
     # `adb bugreport` 是 host 侧命令（会把整份报告写成 zip），走 HOST_ITEMS 通道；
@@ -87,12 +96,28 @@ PACK_ITEMS = [
 
 #: 按界面分组显示（key 必须覆盖 PACK_ITEMS 全部条目）
 GROUP_ORDER = [
-    ("基础信息", ["props", "props_display", "dmesg", "cmdline",
+    ("基础信息", ["devices", "props", "props_display", "dmesg", "cmdline",
                   "mount", "ps", "meminfo", "interrupts"]),
     ("显示相关", ["display", "sf", "sf_latency", "sysfs_display", "brightness",
                   "wm", "gpio", "screenshot", "vendor_display"]),
-    ("日志与状态", ["logcat", "logcat_crash", "battery", "input", "thermal",
+    ("日志与状态", ["logcat", "logcat_all", "logcat_crash", "battery", "input",
+                  "power", "gpu", "window", "meminfo_service", "thermal",
                   "bugreport"]),
+]
+
+#: 「自定义」分组由用户添加的命令项组成，key 形如 custom:0 / custom:1
+CUSTOM_GROUP_TITLE = "自定义"
+
+#: 内置方案：名字 → keys（None 表示"全部"）
+BUILTIN_PRESETS = [
+    ("常用快抓", ["devices", "props", "dmesg", "logcat", "display", "sf",
+                "battery", "sysfs_display", "brightness", "wm", "screenshot",
+                "vendor_display", "thermal"]),
+    ("显示专项", ["devices", "props_display", "display", "sf", "sysfs_display",
+                "brightness", "wm", "gpio", "screenshot", "vendor_display"]),
+    ("日志专项", ["devices", "logcat", "logcat_all", "logcat_crash", "dmesg",
+                "input", "thermal"]),
+    ("全部", None),
 ]
 
 #: 这些项走二进制通道（PNG 不能按文本写）
@@ -101,7 +126,7 @@ BINARY_ITEMS = {"screenshot"}
 #: 这些项是 host 侧命令（`adb bugreport` 自己写 zip），不套 `adb shell`
 HOST_ITEMS = {"bugreport"}
 
-DEFAULT_ON = {"props", "props_display", "dmesg", "logcat", "logcat_crash",
+DEFAULT_ON = {"devices", "props", "props_display", "dmesg", "logcat", "logcat_crash",
               "display", "sf", "battery", "sysfs_display", "brightness", "wm",
               "screenshot", "vendor_display", "thermal"}
 
@@ -177,6 +202,109 @@ def prune_packs(directory, keep=KEEP_PACKS):
         except OSError:
             continue
     return removed
+
+
+def parse_custom_items(raw):
+    """config 里的自定义抓取项 → 和内置项一样的 5 元组（key 为 custom:N）。"""
+    items = []
+    for index, entry in enumerate(raw or []):
+        if not isinstance(entry, dict):
+            continue
+        command = str(entry.get("command", "")).strip()
+        if not command:
+            continue
+        label = str(entry.get("label", "")).strip() or "自定义项"
+        filename = str(entry.get("file", "")).strip() or safe_name(label, "custom")
+        if not filename.lower().endswith(".txt"):
+            filename += ".txt"
+        try:
+            timeout = int(entry.get("timeout", 30) or 30)
+        except (TypeError, ValueError):
+            timeout = 30
+        timeout = max(5, min(timeout, 600))
+        items.append(("custom:%d" % index, label, filename, command, timeout))
+    return items
+
+
+def load_custom_items():
+    return parse_custom_items(app_config.config().get("sitepack_custom_items", []))
+
+
+def save_custom_items(items):
+    app_config.config().update(sitepack_custom_items=list(items or []))
+
+
+def load_presets():
+    """用户保存的方案（内置方案在 BUILTIN_PRESETS 里）。"""
+    raw = app_config.config().get("sitepack_presets", []) or []
+    presets = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name", "")).strip()
+        keys = entry.get("keys")
+        if not name or not isinstance(keys, list):
+            continue
+        presets.append({"name": name, "keys": [str(k) for k in keys]})
+    return presets
+
+
+def save_presets(presets):
+    app_config.config().update(sitepack_presets=list(presets or []))
+
+
+class _CustomItemDialog(QDialog):
+    """添加一条自定义抓取项：名称 / 文件名 / 设备端命令 / 超时。"""
+
+    def __init__(self, parent=None):
+        super(_CustomItemDialog, self).__init__(parent)
+        self.setWindowTitle("添加自定义抓取项")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(8)
+
+        layout.addWidget(W.heading("命令按设备端写法填，例如 dumpsys window displays", self))
+        self.label_edit = QLineEdit(self)
+        self.label_edit.setPlaceholderText("名称，例如 窗口焦点")
+        self.file_edit = QLineEdit(self)
+        self.file_edit.setPlaceholderText("文件名（可留空，自动用名称）")
+        self.command_edit = QLineEdit(self)
+        self.command_edit.setPlaceholderText("设备端命令，例如 dumpsys window displays")
+        self.timeout_spin = QSpinBox(self)
+        self.timeout_spin.setRange(5, 600)
+        self.timeout_spin.setValue(30)
+        self.timeout_spin.setSuffix(" s")
+
+        for label, widget in (("名称", self.label_edit), ("文件名", self.file_edit),
+                              ("命令", self.command_edit), ("超时", self.timeout_spin)):
+            row = QHBoxLayout()
+            row.addWidget(W.field_label(label, self))
+            row.addWidget(widget, 1)
+            layout.addLayout(row)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = W.soft_button("取消", None, self)
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        ok = W.accent_button("添加", None, self)
+        ok.clicked.connect(self._accept)
+        buttons.addWidget(ok)
+        layout.addLayout(buttons)
+
+    def _accept(self):
+        if not self.command_edit.text().strip():
+            QMessageBox.warning(self, "缺少命令", "设备端命令不能为空")
+            return
+        self.accept()
+
+    def result_entry(self):
+        return {
+            "label": self.label_edit.text().strip() or "自定义项",
+            "file": self.file_edit.text().strip(),
+            "command": self.command_edit.text().strip(),
+            "timeout": self.timeout_spin.value(),
+        }
 
 
 class Collector(QThread):
@@ -510,6 +638,9 @@ class SitePackSection(QWidget):
         self._group_counters = []
         self._total_selected = 0
         self._estimated_seconds = 0
+        self._custom_unchecked = set()
+        self.custom_items = load_custom_items()
+        self.presets = load_presets()
         self.boxes = {}
         self._build_ui()
         self._refresh_counts()
@@ -565,6 +696,27 @@ class SitePackSection(QWidget):
         clear_note.clicked.connect(lambda: self.note_combo.setCurrentText(""))
         note_row.addWidget(clear_note)
 
+        # 方案（勾选组合）：内置几个 + 用户保存的
+        preset_row = card.add_row()
+        preset_row.addWidget(W.field_label("方案", card))
+        self.preset_combo = QComboBox(card)
+        self.preset_combo.setMinimumHeight(28)
+        self.preset_combo.setToolTip("选一个方案会套用它的勾选组合")
+        self.preset_combo.activated.connect(self._apply_preset)
+        preset_row.addWidget(self.preset_combo, 1)
+        save_preset_btn = W.soft_button("保存当前…", None, card)
+        save_preset_btn.setToolTip("把当前的勾选组合存成一个方案（存在 DisplayTools.json）")
+        save_preset_btn.clicked.connect(self._save_preset)
+        preset_row.addWidget(save_preset_btn)
+        delete_preset_btn = W.soft_button("删除", None, card)
+        delete_preset_btn.setToolTip("删除当前选中的自定义方案（内置方案不可删）")
+        delete_preset_btn.clicked.connect(self._delete_preset)
+        preset_row.addWidget(delete_preset_btn)
+        add_item_btn = W.soft_button("添加自定义项…", None, card)
+        add_item_btn.setToolTip("加一条自己的抓取命令，会出现在「自定义」分组里")
+        add_item_btn.clicked.connect(self._add_custom_item)
+        preset_row.addWidget(add_item_btn)
+
         for title, keys in GROUP_ORDER:
             head = QHBoxLayout()
             head.setContentsMargins(0, 6, 0, 0)     # 组与组之间留一点呼吸
@@ -580,7 +732,7 @@ class SitePackSection(QWidget):
 
             grid = QGridLayout()
             grid.setHorizontalSpacing(10)
-            grid.setVerticalSpacing(2)
+            grid.setVerticalSpacing(0)
             for index, key in enumerate(keys):
                 item = next((i for i in PACK_ITEMS if i[0] == key), None)
                 if item is None:
@@ -599,6 +751,15 @@ class SitePackSection(QWidget):
             for col in range(4):
                 grid.setColumnStretch(col, 1)
             card.add_layout(grid)
+
+        # 自定义分组（内容随用户添加的项变化）
+        self.custom_container = QWidget(card)
+        self.custom_layout = QVBoxLayout(self.custom_container)
+        self.custom_layout.setContentsMargins(0, 0, 0, 0)
+        self.custom_layout.setSpacing(0)
+        card.add(self.custom_container)
+        self._rebuild_custom_group()
+        self._refresh_preset_combo()
 
         actions = card.add_row()
         self.start_btn = W.accent_button("开始抓取", "package", card)
@@ -660,39 +821,212 @@ class SitePackSection(QWidget):
         self.detail.setOpenExternalLinks(False)
         self.detail.setFont(theme.mono_font(9))
         self.detail.setPlaceholderText("抓取明细会显示在这里…")
-        self.detail.setMinimumHeight(90)
+        self.detail.setMinimumHeight(60)
         card.add(self.detail, 1)
         return card
 
     # ---------- 勾选 / 预估 ----------
 
+    def _all_items(self):
+        return list(PACK_ITEMS) + list(self.custom_items)
+
     def _check_all(self, checked):
         for box in self.boxes.values():
             box.setChecked(checked)
+
+    def _group_items(self):
+        """(标题, keys) 列表，内置分组 + 自定义分组。"""
+        groups = list(GROUP_ORDER)
+        if self.custom_items:
+            groups.append((CUSTOM_GROUP_TITLE,
+                           [item[0] for item in self.custom_items]))
+        return groups
 
     def _refresh_counts(self):
         """每组右侧显示「已选 n/m」，操作行右侧显示预估的项数与最慢单项。"""
         selected = 0
         slowest = 0
-        for title, keys in GROUP_ORDER:
+        items = {item[0]: item for item in self._all_items()}
+        for _title, keys in self._group_items():
             boxes = [self.boxes[k] for k in keys if k in self.boxes]
-            chosen = [b for b in boxes if b.isChecked()]
-            selected += len(chosen)
+            selected += sum(1 for b in boxes if b.isChecked())
             for key in keys:
                 box = self.boxes.get(key)
                 if box is not None and box.isChecked():
-                    timeout = next((i[4] for i in PACK_ITEMS if i[0] == key), 0)
-                    slowest = max(slowest, timeout)
-        for counter, (_title, keys) in zip(self._group_counters, GROUP_ORDER):
+                    slowest = max(slowest, items.get(key, (None,) * 5)[4] or 0)
+        for counter, (_title, keys) in zip(self._group_counters, self._group_items()):
             boxes = [self.boxes[k] for k in keys if k in self.boxes]
             counter.setText("{}/{}".format(
                 sum(1 for b in boxes if b.isChecked()), len(boxes)))
         self._total_selected = selected
         self._estimated_seconds = slowest
+        if not hasattr(self, "estimate_label"):
+            return
         if selected:
             self.estimate_label.setText("已选 {} 项 · 最慢单项 {}s".format(selected, slowest))
         else:
             self.estimate_label.setText("未选中任何项")
+
+    # ---------- 自定义项 ----------
+
+    def _rebuild_custom_group(self):
+        """重建「自定义」分组（添加/删除项后调用）。"""
+        while self.custom_layout.count():
+            item = self.custom_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+            layout = item.layout()
+            if layout is not None:
+                while layout.count():
+                    child = layout.takeAt(0)
+                    if child.widget() is not None:
+                        child.widget().deleteLater()
+        for item in self.custom_items:
+            self.boxes.pop(item[0], None)
+        self._group_counters = [c for c in self._group_counters
+                                if not getattr(c, "_is_custom_counter", False)]
+        if not self.custom_items:
+            return
+
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 6, 0, 0)
+        head.setSpacing(6)
+        head.addWidget(W.heading(CUSTOM_GROUP_TITLE, self.custom_container))
+        head.addStretch()
+        counter = W.heading("", self.custom_container)
+        counter._is_custom_counter = True
+        counter.setStyleSheet(
+            "color:%s;background:transparent;font-size:11px;" % theme.TEXT_FAINT)
+        head.addWidget(counter)
+        self._group_counters.append(counter)
+        holder = QWidget(self.custom_container)
+        holder.setLayout(head)
+        self.custom_layout.addWidget(holder)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(0)
+        for index, item in enumerate(self.custom_items):
+            key, label, _filename, command, timeout = item
+            box = QCheckBox(label, self.custom_container)
+            box.setChecked(key not in self._custom_unchecked)
+            box.setToolTip("{}\n超时：{}s\nadb shell {}\n右键可删除".format(
+                label, timeout, command))
+            box.toggled.connect(self._refresh_counts)
+            box.setContextMenuPolicy(Qt.CustomContextMenu)
+            box.customContextMenuRequested.connect(
+                lambda _pos, k=key, w=box: self._custom_menu(k, w))
+            self.boxes[key] = box
+            grid.addWidget(box, index // 4, index % 4)
+        for col in range(4):
+            grid.setColumnStretch(col, 1)
+        grid_holder = QWidget(self.custom_container)
+        grid_holder.setLayout(grid)
+        self.custom_layout.addWidget(grid_holder)
+        self._refresh_counts()
+
+    def _custom_menu(self, key, widget):
+        menu = QMenu(widget)
+        action = menu.addAction("删除这个自定义项")
+        action.triggered.connect(lambda: self._remove_custom_item(key))
+        menu.exec_(widget.mapToGlobal(widget.rect().bottomLeft()))
+
+    def _add_custom_item(self):
+        dialog = _CustomItemDialog(self)
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        entry = dialog.result_entry()
+        entries = list(app_config.config().get("sitepack_custom_items", []) or [])
+        entries.append(entry)
+        save_custom_items(entries)
+        self.custom_items = parse_custom_items(entries)
+        self._rebuild_custom_group()
+        self._toast("已添加自定义项：{}".format(entry["label"]), "success")
+
+    def _remove_custom_item(self, key):
+        try:
+            index = int(str(key).split(":", 1)[1])
+        except (IndexError, ValueError):
+            return
+        entries = list(app_config.config().get("sitepack_custom_items", []) or [])
+        if not (0 <= index < len(entries)):
+            return
+        label = str(entries[index].get("label", "")) or "该项"
+        if QMessageBox.question(self, "删除自定义项", "确认删除「{}」？".format(label),
+                                QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No) != QMessageBox.Yes:
+            return
+        entries.pop(index)
+        save_custom_items(entries)
+        self.custom_items = parse_custom_items(entries)
+        self._rebuild_custom_group()
+        self._toast("已删除 {}".format(label), "info")
+
+    # ---------- 方案 ----------
+
+    def _refresh_preset_combo(self):
+        current = self.preset_combo.currentText()
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        self.preset_combo.addItem("（手动勾选）", {"name": "（手动勾选）", "builtin": True,
+                                                 "keys": "current"})
+        for name, _keys in BUILTIN_PRESETS:
+            self.preset_combo.addItem(name, {"name": name, "builtin": True,
+                                             "keys": _keys})
+        for preset in self.presets:
+            self.preset_combo.addItem(preset["name"], {"name": preset["name"],
+                                                       "builtin": False,
+                                                       "keys": preset["keys"]})
+        index = self.preset_combo.findText(current)
+        if index >= 0:
+            self.preset_combo.setCurrentIndex(index)
+        self.preset_combo.blockSignals(False)
+
+    def _apply_preset(self, _index=None):
+        data = self.preset_combo.currentData() or {}
+        keys = data.get("keys")
+        if keys == "current":
+            return                                   # 「手动勾选」不改动现有勾选
+        wanted = {item[0] for item in self._all_items()} if keys is None else set(keys)
+        for key, box in self.boxes.items():
+            box.setChecked(key in wanted)
+        self._refresh_counts()
+
+    def _save_preset(self):
+        name, ok = QInputDialog.getText(self, "保存方案", "方案名（会覆盖同名方案）：")
+        name = (name or "").strip()
+        if not ok or not name:
+            return
+        keys = [key for key, box in self.boxes.items() if box.isChecked()]
+        if not keys:
+            self._toast("当前没有勾选任何项", "warning")
+            return
+        presets = [p for p in self.presets if p["name"] != name]
+        presets.append({"name": name, "keys": keys})
+        save_presets(presets)
+        self.presets = presets
+        self._refresh_preset_combo()
+        self._refresh_counts()
+        self._toast("方案已保存：{}（{} 项）".format(name, len(keys)), "success")
+
+    def _delete_preset(self):
+        data = self.preset_combo.currentData() or {}
+        if data.get("builtin"):
+            self._toast("内置方案不能删除", "warning")
+            return
+        name = data.get("name")
+        if not name:
+            return
+        if QMessageBox.question(self, "删除方案", "确认删除方案「{}」？".format(name),
+                                QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No) != QMessageBox.Yes:
+            return
+        presets = [p for p in self.presets if p["name"] != name]
+        save_presets(presets)
+        self.presets = presets
+        self._refresh_preset_combo()
+        self._toast("已删除方案：{}".format(name), "info")
 
     # ---------- 目录 ----------
 
@@ -745,7 +1079,7 @@ class SitePackSection(QWidget):
     # ---------- 抓取 ----------
 
     def selected_items(self):
-        return [item for item in PACK_ITEMS if self.boxes[item[0]].isChecked()]
+        return [item for item in self._all_items() if self.boxes[item[0]].isChecked()]
 
     def start(self):
         if self._collector is not None and self._collector.isRunning():

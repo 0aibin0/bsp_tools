@@ -210,8 +210,54 @@
    改短计数（`✓ 12 · ! 1 · ⏱ 1`）并关掉 `setWordWrap` 后恢复单行。
 
 ### 8.4 待真机验证
-
 - `screencap` 在个别 ROM 上可能返回空/需要权限：失败时明细会写「截图失败：…」但不影响其它项；
 - `/vendor/etc/displayconfig/` 在部分机器上不存在：该项会输出 `ls` 报错文本，属预期；
 - 多设备模式需要至少两台在线设备才能试到（队列逻辑已按「失败也继续」改）。
+
+---
+
+## 9. 对齐 current_display.bat + 方案 / 自定义项（2026-12-10）
+
+用户常用脚本：`D:\Desktop\debug_temp\bat_scripts\current_display.bat`（一次性显示栈快照）。
+
+### 9.1 bat 里抓、我们原来没有的，全部补上
+
+| bat 里的命令 | 补充项（key） | 备注 |
+| --- | --- | --- |
+| `adb devices -l` | `devices` 设备列表 | 默认勾选 |
+| `adb logcat -d -v threadtime -b all` | `logcat_all` logcat 全部缓冲区 | 默认不勾（体积大） |
+| `adb shell dumpsys power` | `power` 电源 | 默认不勾 |
+| `adb shell dumpsys gpu` | `gpu` GPU | 默认不勾 |
+| `adb shell dumpsys window` | `window` 窗口 | 默认不勾 |
+| `adb shell dumpsys meminfo` | `meminfo_service` dumpsys meminfo | 默认不勾 |
+
+bat 里其余类型（dmesg / dumpsys display / SF / input / getprop / cmdline / screenshot /
+可选 bugreport）之前已经覆盖，无需重复。
+
+**没有照搬 bat 的 `adb root`**：现场包默认不切 root（会把 adbd 重启、影响别人正在用的会话），
+需要 root 才全的 dmesg 已经在「内核日志」里给出权限不足的原文。
+
+### 9.2 方案（勾选组合，可保存）
+
+- 顶部新增「方案」行：下拉 +「保存当前…」+「删除」+「添加自定义项…」；
+- 内置 4 个方案：**常用快抓 / 显示专项 / 日志专项 / 全部**，另有「（手动勾选）」占位（不改变当前勾选）；
+- 「保存当前…」把当前勾选存成方案（覆盖同名），存 `DisplayTools.json` 的 `sitepack_presets`（名字 + keys）；
+- 「删除」只能删自己存的方案，内置方案会提示不可删；
+- 选方案会**整体替换**勾选状态（含自定义项），随后「已选 N 项 · 最慢单项 Ms」立刻刷新。
+
+### 9.3 自定义项
+
+- 「添加自定义项…」弹窗填：名称 / 文件名（可空，自动 `<名称>.txt`）/ 设备端命令 / 超时（5~600s）；
+- 存 `sitepack_custom_items`，key 为 `custom:N`，出现在底部「自定义」分组，带计数 `n/m`；
+- **右键复选框**可删除该项（会二次确认）；
+- 自定义项同样参与方案保存、预估耗时与 `adb shell` 前缀拼接（带管道的会自动加引号）；
+- 超时与文件名都做了夹取/清洗（`600s` 上限、补 `.txt`）。
+
+### 9.4 布局与验证
+
+- 新增一行方案行 + 日志组多 2 行：主卡 523 → 调整明细最小高度（90→60）、复选框行间距（2→0）
+  后回到 **主卡 511 + 进度卡 202 = 723**，1360×840 仍一屏放下；
+- 内置抓取项 23 → **29**；`run_checks.py` **11/11**；selftest **434 → 440 项**
+  （新增 6 条：bat 类型覆盖、自定义项解析/跳过空命令/补 .txt/超时夹取、内置方案名唯一）。
+
 

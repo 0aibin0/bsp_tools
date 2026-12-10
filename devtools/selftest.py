@@ -1136,6 +1136,29 @@ def main():
           "bugreport" in keys and HOST_ITEMS == {"bugreport"})
     check("bugreport 默认不勾（体量大、耗时长）",
           "bugreport" not in DEFAULT_ON)
+
+    # ---- 与 current_display.bat 对齐 + 方案 / 自定义项 ----
+    from tools_sitepack import parse_custom_items, BUILTIN_PRESETS
+    bat_parity = {"devices", "logcat_all", "power", "gpu", "window", "meminfo_service"}
+    check("覆盖 current_display.bat 抓取的类型", bat_parity <= set(keys),
+          str(sorted(bat_parity - set(keys))))
+    custom = parse_custom_items([
+        {"label": "窗口焦点", "command": "dumpsys window displays", "timeout": 30},
+        {"label": "空命令", "command": "   ", "timeout": 30},
+        {"label": "文件名自带", "file": "focus.txt", "command": "cat /proc/x",
+         "timeout": 9999},
+    ])
+    check("自定义项解析成 5 元组（空命令被跳过）",
+          len(custom) == 2 and len(custom[0]) == 5, str(custom))
+    check("自定义项 key 形如 custom:N",
+          custom[0][0] == "custom:0" and custom[1][0] == "custom:2",
+          "{} / {}".format(custom[0][0], custom[1][0]))
+    check("自定义项缺文件名时自动补 .txt",
+          custom[0][2].endswith(".txt"), custom[0][2])
+    check("自定义项超时被夹到 600s 以内", custom[1][4] == 600, str(custom[1][4]))
+    check("内置方案名字唯一",
+          len({name for name, _keys in BUILTIN_PRESETS}) == len(BUILTIN_PRESETS),
+          str([name for name, _k in BUILTIN_PRESETS]))
     check("现场包含显示配置 XML",
           any(k == "vendor_display" and "displayconfig" in item[3]
               for k in keys for item in PACK_ITEMS if item[0] == k))

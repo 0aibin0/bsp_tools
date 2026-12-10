@@ -47,6 +47,28 @@ GitHub 没有对「Release 附件总量」设配额或计费，相关限制是�
 
 旧 Release 附件可以删（省 219.74 MB 的 Release 存储），但**不会**减小仓库体积——两者是分开的。
 
+## 4.1 已落地：Release 固定只留 3 个（2026-12-10）
+
+用户口径：**Release 列表固定 3 个**。实现分两层：
+
+| 层 | 文件 | 作用 |
+| --- | --- | --- |
+| 一次性清理 | Actions → `prune releases` → Run workflow | 首次运行把存量 10 个收敛到 3 个（已执行，run 48511668516 success） |
+| 长期自动 | `devtools/prune_releases.py` + `.github/workflows/release.yml` 末尾一步 | 每次发版上传 exe 后自动删掉第 4 个及更早的 Release（连附件一起） |
+| 手动兜底 | `.github/workflows/prune_releases.yml` | 任何时候可以在 Actions 页面点 Run workflow 再清一次 |
+
+清理后实测：
+
+| 项 | 数值 |
+| --- | --- |
+| Release 数量 | **3**（v3.2.54 / v3.2.53 / v3.2.52） |
+| 附件合计 | **64.04 MB**（原 219.74 MB） |
+| 仓库 git 体积 | 64.62 MB（不受影响，两套存储） |
+
+**tag 不删**：tag 只是历史指针、不占额外空间；重新推同一个 tag 才会重建 Release。
+`devtools/prune_releases.py` 的保留数由 `KEEP_RELEASES` 控制（默认 3）。
+
+
 ## 5. 顺带做的清理
 
 本机 `.git` 里还积着 1.20 GiB 松散对象（每次发版打包留下的），

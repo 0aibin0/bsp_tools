@@ -2,7 +2,7 @@
 
 > BSP / LCM 屏体调试工具集 —— PyQt5 单窗口桌面应用，把屏体调试要用的命令、计算和取证固化成一键操作。
 
-[![version](https://img.shields.io/badge/version-v3.2.50-2f6bff)](#版本与发版)
+[![version](https://img.shields.io/badge/version-v3.2.51-2f6bff)](#版本与发版)
 [![python](https://img.shields.io/badge/python-3.11-3776ab)](https://www.python.org/)
 [![pyqt5](https://img.shields.io/badge/PyQt5-5.15.10-41cd52)](https://pypi.org/project/PyQt5/)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](#环境要求)
@@ -46,7 +46,7 @@
 | **日志分析** | logcat / dmesg 流式抓取（含 `dmesg -w` 实时）、关键字与正则过滤、只看错误、命中高亮、**错误聚类摘要**、自定义过滤预设、导出、**一键复制日志框内容** |
 | **设备信息** | 型号 / 系统 / 屏幕 / 温度 / 电量看板，一键导出 Markdown 报告 |
 | **显示调试** | 背光（settings 或直写 sysfs，节点量程按 `max_brightness` 自动对齐）、分辨率、刷新率、**时序 / 带宽计算**、**屏幕 DPI（正算 / 反算）**、**屏体档案（时序 + DPI 一键保存/载入）**、**录屏开始/停止/导出** |
-| **现场包** | 一键抓 18 项现场证据打包 zip，可对每台在线设备各抓一份 |
+| **现场包** | 一键抓 29 项现场证据（属性 / dmesg / logcat 全部缓冲区 / dumpsys / 显示节点 / **屏幕截图** / **显示配置 XML** / **bugreport**）打包 zip；**分组勾选 + 保存方案 + 自定义抓取项**、中文备注进文件名、超时保留内容、多设备各抓一份 |
 | **触摸调试** | 点击 / 长按 / 双击 / 滑动注入（快捷位置**按设备真实分辨率换算**）、**截图点选坐标**、触摸可视化开关（带状态回显）、`getevent` 抓取并解析成事件列表（可导出 CSV）、**触摸事件录制 / 回放（倍速、最近录制）**、按键注入（KEYCODE 自动补全） |
 | **系统调试** | 属性读写、CPU 调频、内存/进程/挂载、SELinux、重启 |
 | **无线调试** | ADB over Wi-Fi：`tcpip 5555` / `connect` / `disconnect`，**自动读取设备 IP**、一键重连，IP 历史 |
@@ -242,7 +242,7 @@ run_checks.bat device     # 再加上真机相关的 4 项（要连板子）
   失败则当前版本不动，避免半截 exe 换上去后新版本起不来。
 - 仓库若改为私有：在本机数据文件的 `config` 段加 `"update_token": "ghp_xxx"`。
 
-当前版本：**v3.2.50**
+当前版本：**v3.2.51**
 
 ---
 

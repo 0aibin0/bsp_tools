@@ -32,7 +32,7 @@ import initcode_builder as icb                               # noqa: E402
 from initcode_builder import (KIND_LONG, KIND_SHORT,         # noqa: E402
                               KIND_SHORT_1P, parse_initcode, format_as,
                               format_list, to_dcs, parse_mipi_write,
-                              block_header)
+                              block_header, InitcodeEntry)
 
 FAILURES = []
 CHECKS = [0]
@@ -666,6 +666,56 @@ def main():
           ui_regs[0] == "0x15,0x00,0x00,0x02,0x03,0x01,", ui_regs[0])
     check("界面：格式提示报出条数", "8" in page.build_status.text(),
           page.build_status.text())
+
+    print("\n[16] P1/P2：示例 / 逗号开关 / 反向清空 / GEN_WR 联动 / 统计")
+    check("每种输入格式都有示例",
+          set(icb.FORMAT_SAMPLES) == {1, 2, 3, 4, 5, 6}, str(sorted(icb.FORMAT_SAMPLES)))
+    sample_parsers = {1: icb.parse_mipi_write, 5: icb.parse_mipi_write,
+                      6: icb.parse_regs_write}
+    check("示例本身能解析出条目（mipi / REGS）",
+          all(len(sample_parsers[key](icb.FORMAT_SAMPLES[key])) > 0
+              for key in (5, 6)),
+          str([len(sample_parsers[key](icb.FORMAT_SAMPLES[key])) for key in (5, 6)]))
+
+    page.radioButton_5.setChecked(True)
+    page.select_command()
+    page.on_fill_sample()
+    check("填入示例：输入框被填上 mipi.write 样例",
+          "mipi.write" in page.textEdit.toPlainText(),
+          page.textEdit.toPlainText()[:40])
+
+    page.initcodebuilder_5()
+    page.check_keep_comma.setChecked(True)
+    with_comma = page.textEdit_2.toPlainText()
+    page.check_keep_comma.setChecked(False)
+    without_comma = page.textEdit_2.toPlainText()
+    check("行尾逗号：默认保留", all(line.endswith(",") for line in with_comma.splitlines()
+                                    if line), with_comma[:40])
+    check("行尾逗号：关掉后去掉", all(not line.endswith(",")
+                                     for line in without_comma.splitlines() if line),
+          without_comma[:40])
+    page.check_keep_comma.setChecked(True)
+
+    check("GEN_WR 输入框：非 GEN_WR 格式时禁用", not page.lineEdit.isEnabled())
+    page.radioButton_4.setChecked(True)
+    page.select_command()
+    check("GEN_WR 输入框：选中 GEN_WR 时启用", page.lineEdit.isEnabled())
+    page.radioButton.setChecked(True)
+    page.select_command()
+
+    stats = icb.summarize_entries([
+        icb.InitcodeEntry(icb.KIND_LONG, 0x1a, [0x2b, 0x3c], header=0x39)])
+    check("统计含条数与字节数", "共 1 条" in stats and "字节" in stats, stats)
+
+    page.reverse_input.setPlainText("0x39,0x00,0x00,0x05,0x1a,0x2b,0x3c,0x4d,0x5e")
+    page.on_reverse_parse()
+    page.on_reverse_clear()
+    check("反向区清空：三个框都空、状态回到等待输入",
+          page.reverse_input.toPlainText() == ""
+          and page.reverse_list.toPlainText() == ""
+          and page.reverse_output.toPlainText() == ""
+          and "等待输入" in page.reverse_status.text(),
+          page.reverse_status.text())
 
     page.close()
     app.processEvents()

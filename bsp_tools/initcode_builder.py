@@ -1,10 +1,13 @@
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QLabel, QWidget
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QWidget)
+from PyQt5.QtWidgets import QShortcut
 from ui_initcode_builder import Ui_InitcodeBuilder
 from base_tool_page import BaseToolPage
 import re
 
 import theme
+import ui_widgets as W
 
 
 # =====================================================================
@@ -61,6 +64,21 @@ STYLE_LABELS = (
 )
 
 _HEX_DIGITS = "0123456789abcdefABCDEF"
+
+#: 「填入示例」用：每种输入格式一段可直接生成的最小样例（key = 界面 radio 序号）
+FORMAT_SAMPLES = {
+    1: "WriteAddr(0x1a)\nWriteData(0x2b)\nWriteData(0x3c)\n"
+       "WriteAddr(0x51)\nWriteData(0x02)\nWriteData(0x03)\n",
+    2: "Write(Command,0x1a);\nWrite(Parameter,0x2b);\n"
+       "Write(Command,0x51);\nWrite(Parameter,0x02);\n",
+    3: "R1a 2b 3c 4d 5e\nR51 02 03\n",
+    4: "GEN_WR(0x1a,0x2b,0x3c,0x4d,0x5e);\nGEN_WR(0x51,0x02,0x03);\n",
+    5: "mipi.write 0x39 0xD7 0x10 0x0C 0x36 0x19 0x90 0x90\n"
+       "mipi.write 0x29 0x75 0x03 0x04\n",
+    6: "REGS.WRITE(0,0x39,0x03,0x01)\n"
+       "REGS.WRITE(0,0x39,0x53,0x28)\n"
+       "REGS.WRITE(0,0x39,0x70,0x11,0x00)\n",
+}
 
 # mipi.write 一行一条命令：`mipi.write <块类型> <负载字节...>`。
 # 前缀大小写、点/下划线、有没有空格都认（mipi.write / MIPI.WRITE / mipi_write）。
@@ -797,20 +815,24 @@ def format_list(entries):
 
 
 def summarize_entries(entries):
-    """一句话统计解析结果，例如「共 3 条：DCS 长包写 1 条，DCS 短包写 2 条」。"""
+    """一句话统计解析结果，例如「共 3 条 / 12 字节：DCS 长包写 1 条，短包写 2 条」。"""
     entries = list(entries)
     if not entries:
         return "没有解析到 initcode 数据。"
     order = []
     counts = {}
+    total_bytes = 0
     for entry in entries:
+        # 一条 = 3 字节包头 + 1 字节长度 + (1 命令 + N 参数)
+        total_bytes += 4 + 1 + len(entry[2])
         text = describe_type(getattr(entry, "header", 0))
         if text not in counts:
             counts[text] = 0
             order.append(text)
         counts[text] += 1
-    return "共 {} 条：{}".format(len(entries),
-                                "，".join("{} {} 条".format(t, counts[t]) for t in order))
+    return "共 {} 条 / {} 字节：{}".format(
+        len(entries), total_bytes,
+        "，".join("{} {} 条".format(t, counts[t]) for t in order))
 
 
 class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
@@ -824,7 +846,8 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             "**********\n只解析以 WriteAddr( / WriteData( 开头的行，其余自动丢弃")
         self.textEdit_2.setReadOnly(True)
         self.textEdit_2.setPlaceholderText(
-            "generate initcode \n(e.g. 0x39,0x00,0x00,0x05,0x1a,0x2b,0x3c,0x4d,0x5e)")
+            "→ 生成结果（只读）\n(e.g. 0x39,0x00,0x00,0x05,0x1a,0x2b,0x3c,0x4d,0x5e)")
+        self.textEdit_2.setToolTip("左边输入 → 点「Build」→ 结果落在这里，可直接复制或保存")
         self.lineEdit.setPlaceholderText("GEN_WR")
         self.format_hint.setProperty("hint", True)
 
@@ -846,6 +869,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             hint_index + 1 if hint_index >= 0 else 1, self.build_status)
 
         self.radioButton.setChecked(True)
+        self.lineEdit.setEnabled(False)          # 只有 GEN_WR 格式才用得上指令名
 
         self.pushButton.clicked.connect(self.initcodebuilder_1)
         self.pushButton_clear.clicked.connect(self.on_clear)
@@ -876,11 +900,67 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         self.pushButton_qcom_check.clicked.connect(self.on_validate_qcom)
         self.pushButton_reverse_copy.clicked.connect(self.on_reverse_copy)
         self.pushButton_output_copy.clicked.connect(self.on_output_copy)
+        self.pushButton_reverse_clear.clicked.connect(self.on_reverse_clear)
         self.combo_reverse_style.currentIndexChanged.connect(self.on_reverse_style_changed)
+
+        # ---- 顶栏：复制语义、示例 / 载入 / 保存、行尾逗号（P1/P2） ----
+        self.pushButton_copy.setText("复制 initcode")
+        self.pushButton_copy.setToolTip("把右侧生成的 initcode 复制到剪贴板")
+        # 格式卡里的两条分隔线只起视觉分组作用，实测把 6 个格式切成了不均匀的几段
+        self.line.setVisible(False)
+        self.line_2.setVisible(False)
+        self.gridLayout_2.setVerticalSpacing(6)
+
+        self._output_raw = ""
+        self._reverse_raw = ""
+
+        # 第二排按钮：示例 / 载入 / 保存 / 行尾逗号。
+        # 放在新的一行而不是塞进 Build 那行 —— 五个控件并排会把页面最小宽度
+        # 从 666 撑到 919，1100 宽窗口就放不下了。
+        self.buttonLayout_aux = QHBoxLayout()
+        self.buttonLayout_aux.setSpacing(8)
+        self.verticalLayout.addLayout(self.buttonLayout_aux)
+
+        self.pushButton_sample = W.soft_button("填入示例", parent=self)
+        self.pushButton_sample.setToolTip("按当前格式填一段可直接生成的示例")
+        self.pushButton_sample.clicked.connect(self.on_fill_sample)
+        self.buttonLayout_aux.addWidget(self.pushButton_sample)
+
+        self.pushButton_load = W.soft_button("载入…", parent=self)
+        self.pushButton_load.setToolTip("从 txt / c / h 文件读入待转换内容")
+        self.pushButton_load.clicked.connect(self.on_load_file)
+        self.buttonLayout_aux.addWidget(self.pushButton_load)
+
+        self.pushButton_save = W.soft_button("保存输出…", parent=self)
+        self.pushButton_save.setToolTip("把生成的 initcode 存成文件")
+        self.pushButton_save.clicked.connect(self.on_save_output)
+        self.buttonLayout_aux.addWidget(self.pushButton_save)
+
+        self.check_keep_comma = QCheckBox("行尾逗号", self)
+        self.check_keep_comma.setChecked(True)
+        self.check_keep_comma.setToolTip(
+            "关掉后输出行尾不带逗号（往 C 数组里贴时可少一步手工删）")
+        self.check_keep_comma.toggled.connect(self._on_comma_toggled)
+        self.buttonLayout_aux.addWidget(self.check_keep_comma)
+        self.buttonLayout_aux.addStretch()
+
+        QShortcut(QKeySequence("Ctrl+Return"), self, self._run_build)
+        QShortcut(QKeySequence("Ctrl+Enter"), self, self._run_build)
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self, self.on_output_copy)
 
     def on_clear(self):
         self.clear_textedits(self.textEdit, self.textEdit_2)
+        self._output_raw = ""
         self._clear_build_status()
+
+    def on_reverse_clear(self):
+        """清空反向解析区（输入 / 清单 / 输出 / 状态）。"""
+        self.reverse_input.clear()
+        self.reverse_list.clear()
+        self.reverse_output.clear()
+        self._reverse_entries = []
+        self._reverse_raw = ""
+        self._set_reverse_status("等待输入：粘贴 initcode 后点「解析」", "muted")
 
     def on_copy(self):
         self.copy_to_clipboard(self.textEdit_2)
@@ -891,6 +971,16 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         if hasattr(self, "build_status"):
             self.build_status.clear()
             self.build_status.setToolTip("")
+
+    def _show_status_text(self, text, tooltip="", tone="muted"):
+        """状态行统一入口：文本 + tooltip + 颜色（ok/warn/bad/muted）。"""
+        colors = {"ok": theme.SUCCESS, "warn": theme.WARNING,
+                  "bad": theme.DANGER, "muted": theme.TEXT_MUTED}
+        self.build_status.setText(text)
+        self.build_status.setToolTip(tooltip)
+        self.build_status.setStyleSheet(
+            "color: {}; font-size: 12px; background: transparent;".format(
+                colors.get(tone, theme.TEXT_MUTED)))
 
     def _set_build_status(self, entries, matched, total, dropped, problems=""):
         """一行摘要 + tooltip 全文：丢了多少行、问题在哪。
@@ -927,14 +1017,84 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             tooltip.append("被丢弃的行：\n" + full)
         if problem_lines:
             tooltip.append("解析问题：\n" + "\n".join(problem_lines))
+        self._show_status_text(text, "\n\n".join(tooltip), tone)
 
-        colors = {"ok": theme.SUCCESS, "warn": theme.WARNING,
-                  "bad": theme.DANGER, "muted": theme.TEXT_MUTED}
-        self.build_status.setText(text)
-        self.build_status.setToolTip("\n\n".join(tooltip))
-        self.build_status.setStyleSheet(
-            "color: {}; font-size: 12px; background: transparent;".format(
-                colors.get(tone, theme.TEXT_MUTED)))
+    # ---------- 顶栏按钮 / 快捷键 / 逗号 ----------
+
+    def _current_index(self):
+        radios = (self.radioButton, self.radioButton_2, self.radioButton_3,
+                  self.radioButton_4, self.radioButton_5, self.radioButton_6)
+        for index, radio in enumerate(radios, 1):
+            if radio.isChecked():
+                return index
+        return 1
+
+    def _run_build(self):
+        """Ctrl+Enter：按当前选中的格式跑一次生成。"""
+        index = self._current_index()
+        builder = getattr(self, "initcodebuilder_{}".format(index), None)
+        if builder is not None:
+            builder()
+
+    def on_fill_sample(self):
+        sample = FORMAT_SAMPLES.get(self._current_index(), "")
+        if not sample:
+            return
+        self.textEdit.setPlainText(sample)
+        self._set_build_status(0, 0, 0, [])          # 清掉上一次的状态
+        self.textEdit.setFocus()
+
+    def on_load_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "载入待转换内容", "",
+            "文本 / 源码 (*.txt *.c *.h *.log);;所有文件 (*.*)")
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError as exc:
+            self._show_status_text("读取失败：{}".format(exc), tone="bad")
+            return
+        self.textEdit.setPlainText(text)
+        self._show_status_text("已载入 {}（{} 行）".format(
+            path, len(text.splitlines())), tone="ok")
+
+    def on_save_output(self):
+        text = self.textEdit_2.toPlainText()
+        if not text.strip():
+            self._show_status_text("还没有可保存的输出", "先点一次生成", "warn")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "保存 initcode", "initcode.txt",
+            "文本 (*.txt);;C 源码 (*.c *.h);;所有文件 (*.*)")
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(text if text.endswith("\n") else text + "\n")
+        except OSError as exc:
+            self._show_status_text("保存失败：{}".format(exc), tone="bad")
+            return
+        self._show_status_text("已保存到 {}".format(path), tone="ok")
+
+    def _apply_commas(self, text):
+        """按「行尾逗号」开关处理输出文本（默认保留，与原行为一致）。"""
+        if self.check_keep_comma.isChecked():
+            return text or ""
+        return "\n".join(line.rstrip().rstrip(",")
+                         for line in (text or "").splitlines())
+
+    def _set_output_text(self, text):
+        """正向生成统一出口：记住原始文本，按逗号开关渲染。"""
+        self._output_raw = text or ""
+        self.textEdit_2.setPlainText(self._apply_commas(self._output_raw))
+
+    def _on_comma_toggled(self, _checked):
+        self.textEdit_2.setPlainText(self._apply_commas(self._output_raw))
+        if self._reverse_raw:
+            self.reverse_output.setPlainText(self._apply_commas(self._reverse_raw))
+
 
     # ================= 反向解析：initcode → DCS 命令 + 参数 =================
 
@@ -1024,7 +1184,8 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
 
     def _render_reverse_output(self):
         style = self.combo_reverse_style.currentData() or STYLE_BYTE
-        self.reverse_output.setPlainText(format_as(self._reverse_entries, style))
+        self._reverse_raw = format_as(self._reverse_entries, style)
+        self.reverse_output.setPlainText(self._apply_commas(self._reverse_raw))
 
     def _set_reverse_status(self, text, tone="muted"):
         """状态提示：ok / warn / bad / muted，颜色只用 theme 里的 token。"""
@@ -1049,6 +1210,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
 
         if self.radioButton.isChecked():
             self.format_hint.setText("当前格式: WriteAddr")
+            self.lineEdit.setEnabled(False)
             self.textEdit.setPlaceholderText(
                 "Enter hex WriteAddr/WriteData strings\n**********\nWriteAddr(0x1a)\n"
                 "WriteData(0x2b)\nWriteData(0x3c)\nWriteData(0x4d)\nWriteData(0x5e)\n"
@@ -1057,6 +1219,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             self.pushButton.clicked.connect(self.initcodebuilder_1)
         elif self.radioButton_2.isChecked():
             self.format_hint.setText("当前格式: Write(Command)")
+            self.lineEdit.setEnabled(False)
             self.textEdit.setPlaceholderText(
                 "Enter hex Write(Command,0xxx)strings\n**********\nWrite(Command,0x1a);\n"
                 "Write(Parameter,0x2b);\nWrite(Parameter,0x3c);\nWrite(Parameter,0x4d);\n"
@@ -1066,18 +1229,21 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             self.pushButton.clicked.connect(self.initcodebuilder_2)
         elif self.radioButton_3.isChecked():
             self.format_hint.setText("当前格式: Rxx")
+            self.lineEdit.setEnabled(False)
             self.textEdit.setPlaceholderText(
                 "Enter hex Rxx strings\n**********\nR1a 2b 3c 4d 5e\n"
                 "**********\n只解析以 R + 十六进制字节开头的行，其余自动丢弃")
             self.pushButton.clicked.connect(self.initcodebuilder_3)
         elif self.radioButton_4.isChecked():
             self.format_hint.setText("当前格式: GEN_WR")
+            self.lineEdit.setEnabled(True)
             self.textEdit.setPlaceholderText(
                 "Enter hex GEN_WR strings\n**********\nGEN_WR(0x1a,0x2b,0x3c,0x4d,0x5e);\n"
                 "**********\n只解析以右侧指令名（默认 GEN_WR）+ ( 开头的行，其余自动丢弃")
             self.pushButton.clicked.connect(self.initcodebuilder_4)
         elif self.radioButton_5.isChecked():
             self.format_hint.setText("当前格式: mipi.write")
+            self.lineEdit.setEnabled(False)
             self.textEdit.setPlaceholderText(
                 "Enter mipi.write strings\n**********\n"
                 "mipi.write 0x39 0xD7 0x10 0x0C 0x36 0x19 0x90 0x90\n"
@@ -1088,6 +1254,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             self.pushButton.clicked.connect(self.initcodebuilder_5)
         elif self.radioButton_6.isChecked():
             self.format_hint.setText("当前格式: REGS.WRITE")
+            self.lineEdit.setEnabled(False)
             self.textEdit.setPlaceholderText(
                 "Enter REGS.WRITE strings\n**********\n"
                 "REGS.WRITE(0,0x39,0x03,0x01)   // 块内注释会被忽略\n"
@@ -1125,7 +1292,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             elif current is not None:          # WriteData 要跟在 WriteAddr 后面
                 values.append(value)
         flush()
-        self.textEdit_2.setPlainText("\n".join(output_rows))
+        self._set_output_text("\n".join(output_rows))
         total, matched, dropped = line_stats(
             self.textEdit.toPlainText(), _PREFIX_WRITEADDR)
         self._set_build_status(len(output_rows), matched, total, dropped)
@@ -1155,7 +1322,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             elif current is not None:          # Parameter 要跟在 Command 后面
                 values.append(value)
         flush()
-        self.textEdit_2.setPlainText("\n".join(output_rows))
+        self._set_output_text("\n".join(output_rows))
         total, matched, dropped = line_stats(
             self.textEdit.toPlainText(), _PREFIX_WRITE_COMMAND)
         self._set_build_status(len(output_rows), matched, total, dropped)
@@ -1175,7 +1342,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             if not values:
                 continue
             output_rows.append(_initcode_row(values[0], values[1:]))
-        self.textEdit_2.setPlainText("\n".join(output_rows))
+        self._set_output_text("\n".join(output_rows))
         total, matched, dropped = line_stats(
             self.textEdit.toPlainText(), _PREFIX_RXX)
         self._set_build_status(len(output_rows), matched, total, dropped)
@@ -1200,7 +1367,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
             if not values:
                 continue
             output_rows.append(_initcode_row(values[0], values[1:]))
-        self.textEdit_2.setPlainText("\n".join(output_rows))
+        self._set_output_text("\n".join(output_rows))
         total, matched, dropped = line_stats(
             self.textEdit.toPlainText(), _instruction_re(names))
         self._set_build_status(len(output_rows), matched, total, dropped)
@@ -1215,7 +1382,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         """
         result = parse_mipi_write(self.textEdit.toPlainText())
         entries = list(result)
-        self.textEdit_2.setPlainText("\n".join(to_dcs(entry) for entry in entries))
+        self._set_output_text("\n".join(to_dcs(entry) for entry in entries))
         total, matched, dropped = line_stats(
             self.textEdit.toPlainText(), _MIPI_WRITE_RE)
         self._set_build_status(len(entries), matched, total, dropped, result.error)
@@ -1229,6 +1396,6 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         """
         result = parse_regs_write(self.textEdit.toPlainText())
         entries = list(result)
-        self.textEdit_2.setPlainText("\n".join(to_dcs(entry) for entry in entries))
+        self._set_output_text("\n".join(to_dcs(entry) for entry in entries))
         total, matched, dropped = regs_line_stats(self.textEdit.toPlainText())
         self._set_build_status(len(entries), matched, total, dropped, result.error)

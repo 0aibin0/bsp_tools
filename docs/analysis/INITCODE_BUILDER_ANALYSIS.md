@@ -138,7 +138,7 @@ REGS.WRITE 有多个问题时只显示 `…另有 N 处问题：<第一条>`，�
 | --- | --- |
 | P0-1 丢弃行可见 | 新增三个纯函数：`line_stats(text, prefix_re)`（按行过滤的 5 种格式）、`regs_line_stats(text)`（REGS.WRITE 可跨行，按「该行是否属于某条语句」算）、`dropped_summary(dropped)`（一行摘要 + tooltip 全文）。6 个 *Builder 生成完后统一调用状态接口 |
 | P0-2 提示栏拆分 | `format_hint` 只负责「当前格式: xxx」（由 `select_command` 设置，生成时不再改写）；新增 `build_status` 标签插在它下面一行，显示 `已生成 N 条 · 丢弃 M 行` + 丢弃示例首行，颜色按 ok/warn/bad 取 theme token，`TextSelectableByMouse` 可选中复制；完整丢弃清单（前 50 行，带行号原文）与解析问题全文放 tooltip；切格式 / Clear 时清空 |
-| P0-3 等宽字体 | **未做**（用户要求 UI 不动）；这条仍是独立的 15 分钟改动，随时可补 |
+| P0-3 等宽字体 | **已满足（原分析有误，见 6.5）**：6 个文本框都调了 `ui_widgets.mark_code_view()`，QSS 里 `QTextEdit[code="true"]` 指定等宽字体 |
 
 细节：
 
@@ -187,5 +187,48 @@ mipi.write 0x29 0x75 0x03 0x04
 4. `.ui` 里两个文本框写死了 `setMinimumHeight(260)`：加了状态行之后，1280×800 下竖向空间不够，
    布局把 `format_hint` 压到文本框上（实测重叠 4848px²，`check_layout` 直接报）——
    代码里把这两个文本框的最小高度放宽到 160 即可（大窗口仍自动长回 275，视觉不变）。
+
+### 6.5 更正：P0-3「等宽字体」原分析有误
+
+原分析写「全文件搜不到 `setFont` / `mono_font`，所以是比例字体」——这条**结论错了**。
+6 个文本框其实都调用了 `ui_widgets.mark_code_view()`，它给控件打 `code` 动态属性，
+QSS 里 `QTextEdit[code="true"] { font-family: <等宽> }` 负责换字体（专门写明了
+"必须在样式表里做，setFont 会被 QWidget 的 font-family 覆盖"）。
+
+实测：`page.textEdit.font().family() == "Cascadia Mono"`，`width("0") == width("W") == 7`，
+本来就是等宽。以后判断"是不是等宽"要看运行时字体，不能只搜 setFont。
+
+---
+
+## 7. P1 / P2 实现记录（2026-12-10，全部落地）
+
+| 项 | 实现 |
+| --- | --- |
+| P1-1 GEN_WR 输入框联动 | `select_command()` 里按 radio 状态 `setEnabled()`；初始化时 disabled（默认 WriteAddr）。实测切到 GEN_WR 才可编辑 |
+| P1-2 载入 / 保存 | 新按钮「载入…」「保存输出…」走 `QFileDialog`（txt/c/h/log），读入失败/保存失败都写状态行（danger 色），成功写 ok 色 |
+| P1-3 填入示例 | 模块级 `FORMAT_SAMPLES`（6 种格式各一段可跑样例），按钮按当前格式填入输入框；`check_initcode` 断言 6 个 key 齐全且样例真能解析 |
+| P1-4 反向区清空 + 下拉归位 | 「清空」按钮清空输入/清单/输出并复位状态；「输出格式」下拉从按钮行搬到「转换输出」标题右侧（`ui_initcode_builder.py` 手写扩展，不涉及 .ui） |
+| P1-5 状态信息补全 | `summarize_entries()` 增加字节数：`共 1 条 / 9 字节：DCS long write … 1 条` |
+| P1-6 快捷键 | `Ctrl+Enter`（兼容 `Ctrl+Return`）= 按当前格式生成；`Ctrl+Shift+C` = 复制输出 |
+| P1-7 复制语义 | 顶部 `Copy` → 「复制 initcode」，与底部「复制结果 / 复制输出」区分 |
+| P2-1 尾逗号开关 | 「行尾逗号」复选框（默认勾选=原行为）；关掉后正向输出与反向输出都去尾逗号，切换即时重渲染 |
+| P2-2 格式卡排版 | 隐藏 `.ui` 里的两条分隔线（`line` / `line_2`），`gridLayout_2` 竖向间距统一 6px |
+| P2-3 流向提示 | 输出框 placeholder 改成「→ 生成结果（只读）…」并加 tooltip |
+
+实现细节：
+
+- **第二排按钮**：示例/载入/保存/逗号开关单独一行（`buttonLayout_aux`）。五个控件塞进
+  Build 那行会把页面最小宽度从 666 顶到 919，1100 宽窗口就放不下；分行后最小宽度 **728**；
+- 正向输出统一走 `_set_output_text()`（记住原始文本 `_output_raw`），反向输出走
+  `_render_reverse_output()` → `_reverse_raw`，这样逗号开关能在不改动解析结果的前提下重渲染；
+- `_show_status_text(text, tooltip, tone)` 抽成统一入口，文件读写、逗号、生成结果都走它。
+
+### 验证
+
+- `devtools/check_initcode.py`：**145 → 154 项**（新增 9 条：6 种格式都有样例、样例能解析、
+  填入示例、逗号默认保留 / 关掉后去掉、GEN_WR 两种状态、统计含字节数、反向区清空）；
+- `run_checks.py` **11/11**；页面最小尺寸 666×612 → **728×588**（多一排按钮、反向卡少一行下拉）；
+- 1360×840 截图 `devtools/shots_initcode/initcode_page.png` 已更新，1280×800 布局检查通过。
+
 
 

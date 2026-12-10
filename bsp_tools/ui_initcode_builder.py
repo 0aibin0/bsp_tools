@@ -145,7 +145,19 @@ class Ui_InitcodeBuilder(object):
                                             ("转换输出", self.reverse_output)):
             column = QtWidgets.QVBoxLayout()
             column.setSpacing(4)
-            column.addWidget(ui_widgets.field_label(column_title, self.reverse_card))
+            header = QtWidgets.QHBoxLayout()
+            header.setSpacing(6)
+            header.addWidget(ui_widgets.field_label(column_title, self.reverse_card))
+            if column_title == "转换输出":
+                # 「输出格式」贴着它作用的框，别混在下面的按钮行里
+                header.addStretch()
+                header.addWidget(ui_widgets.field_label("输出格式", self.reverse_card))
+                self.combo_reverse_style = QtWidgets.QComboBox(self.reverse_card)
+                self.combo_reverse_style.setObjectName("combo_reverse_style")
+                self.combo_reverse_style.setMinimumWidth(150)
+                # 下拉项由 initcode_builder 按 STYLE_LABELS 填充（保持单一来源）
+                header.addWidget(self.combo_reverse_style)
+            column.addLayout(header)
             column.addWidget(column_widget)
             edit_row.addLayout(column, 1)
 
@@ -153,12 +165,6 @@ class Ui_InitcodeBuilder(object):
         self.pushButton_parse = ui_widgets.accent_button("解析", parent=self.reverse_card)
         self.pushButton_parse.setObjectName("pushButton_parse")
         control_row.addWidget(self.pushButton_parse)
-        control_row.addWidget(ui_widgets.field_label("输出格式", self.reverse_card))
-        self.combo_reverse_style = QtWidgets.QComboBox(self.reverse_card)
-        self.combo_reverse_style.setObjectName("combo_reverse_style")
-        self.combo_reverse_style.setMinimumWidth(168)
-        # 下拉项由 initcode_builder 按 STYLE_LABELS 填充（保持单一来源）
-        control_row.addWidget(self.combo_reverse_style)
         self.pushButton_qcom_check = ui_widgets.soft_button(
             "校验 QCOM", parent=self.reverse_card)
         self.pushButton_qcom_check.setObjectName("pushButton_qcom_check")
@@ -173,6 +179,11 @@ class Ui_InitcodeBuilder(object):
         self.pushButton_output_copy = ui_widgets.soft_button("复制输出", parent=self.reverse_card)
         self.pushButton_output_copy.setObjectName("pushButton_output_copy")
         control_row.addWidget(self.pushButton_output_copy)
+        self.pushButton_reverse_clear = ui_widgets.soft_button(
+            "清空", parent=self.reverse_card)
+        self.pushButton_reverse_clear.setObjectName("pushButton_reverse_clear")
+        self.pushButton_reverse_clear.setToolTip("清空反向解析的输入 / 清单 / 输出 / 状态")
+        control_row.addWidget(self.pushButton_reverse_clear)
         control_row.addStretch()
 
         self.reverse_status = QtWidgets.QLabel(MainWindow)

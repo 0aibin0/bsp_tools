@@ -15,7 +15,7 @@ fastboot 烧录、无线 ADB、性能监控等）。
 | --- | --- |
 | 仓库根 | `D:\00_project\99_AIBIN\python\bsp_tools\bsp_tools` |
 | 远端 | `git@github.com:0aibin0/bsp_tools.git`，分支 **master**（`main` 已删，CI 只跑 master） |
-| 当前版本 | **v3.2.52**（tag `v3.2.52`） |
+| 当前版本 | **v3.2.53**（tag `v3.2.53`） |
 | 应用入口 | `bsp_tools/mainwindow.py`（在 `bsp_tools/` 子目录，**不在仓库根**） |
 | 打包 spec | `bsp_tools/DisplayTools.spec` → `bsp_tools/dist/DisplayTools.exe`（**文件名永不带版本号**） |
 | 本机数据 | `DisplayTools.json`（exe/源码同目录；config / commands / path_bookmarks 等段，运行时生成、不入库） |
@@ -70,7 +70,9 @@ bsp_tools/dist/DisplayTools.exe  # 最新 exe，「检查更新」从这里取
 `v3.2.49` 常用工具新增「摄像头调试」模块（相机列表 / HAL 状态 / 快速抓图 / 相机日志）→
 `v3.2.50` 触摸调试改版（分辨率自适应、坐标注入合并、截图取点、长按/双击、事件列表、录制回放增强）→
 `v3.2.51` 现场包大改（29 项含截图/显示XML/bugreport、分组勾选、方案保存、自定义项、中文备注、超时保留）→
-`v3.2.52` 顶栏精简（更新日志并入关于，新增 F1 帮助）。
+`v3.2.52` 顶栏精简（更新日志并入关于，新增 F1 帮助）→
+`v3.2.53` Initcode Builder 全量优化（丢弃行可见、状态分行、示例/文件读写/快捷键/逗号开关、
+格式卡对齐、hex 框不折行）。
 
 ### 测试基线（2026-12-08 实测全绿）
 
@@ -113,7 +115,7 @@ bsp_tools/dist/DisplayTools.exe  # 最新 exe，「检查更新」从这里取
 
 ## 3. 当前状态 / 最重要的注意事项
 
-**无阻塞，没有进行中的任务。** 工作区干净，HEAD = tag `v3.2.52` = `origin/master`。
+**无阻塞，没有进行中的任务。** 工作区干净，HEAD = tag `v3.2.53` = `origin/master`。
 
 - **GitHub Release 跟着发版自动走**（重要）：从 v3.2.47 起 `.github/workflows/release.yml`
   在推 `vX.Y.Z` tag 时自动建 Release 并挂 `dist/DisplayTools.exe`。

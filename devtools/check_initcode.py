@@ -466,14 +466,42 @@ def main():
     ui_lines = [line for line in page.textEdit_2.toPlainText().split("\n") if line]
     check("界面：输出 10 行 initcode", len(ui_lines) == 10, str(len(ui_lines)))
     check("界面：首行与纯函数结果一致", ui_lines[0] == MIPI_EXPECTED_FIRST, ui_lines[0])
-    check("界面：格式提示报出条数",
-          "10" in page.format_hint.text(), page.format_hint.text())
+    check("界面：状态行报出条数",
+          "10" in page.build_status.text(), page.build_status.text())
+    check("界面：格式提示不被状态覆盖",
+          page.format_hint.text().strip() == "当前格式: mipi.write",
+          page.format_hint.text())
     page.textEdit.setPlainText("mipi.write 0x39\n")
     page.initcodebuilder_5()
     check("界面：全部行都有问题时不崩、输出为空",
           page.textEdit_2.toPlainText() == "" and
-          "没有 DCS 命令" in page.format_hint.text(),
-          "{} / {}".format(page.textEdit_2.toPlainText(), page.format_hint.text()))
+          "没有 DCS 命令" in page.build_status.toolTip(),
+          "{} / {}".format(page.textEdit_2.toPlainText(),
+                           page.build_status.toolTip()))
+    check("界面：全失败时状态行给出原因",
+          "有问题" in page.build_status.text(), page.build_status.text())
+
+    # 混合输入：被丢弃的行必须报出来（P0-1）
+    page.textEdit.setPlainText(
+        "mipi.write 0x39 0xD7 0x10 0x0C\n"
+        "2026-12-10 10:00:00.123  irrelevant log line\n"
+        "mipi.write 0x29 0x75 0x03 0x04\n")
+    page.initcodebuilder_5()
+    status_text = page.build_status.text()
+    check("界面：混合输入报出「丢弃 1 行」",
+          "丢弃 1 行" in status_text and "已生成 2 条" in status_text, status_text)
+    check("界面：tooltip 里有丢弃行的行号与原文",
+          "第 2 行" in page.build_status.toolTip()
+          and "irrelevant log line" in page.build_status.toolTip(),
+          page.build_status.toolTip())
+    # 注释和空行不算「丢弃」
+    page.textEdit.setPlainText(
+        "# 注释行\n\nmipi.write 0x39 0xD7 0x10 0x0C\n// 又一行注释\n")
+    page.initcodebuilder_5()
+    check("界面：注释与空行不算丢弃",
+          "丢弃 0 行" not in page.build_status.text()
+          and "没有丢弃行" in page.build_status.text(),
+          page.build_status.text())
     page.textEdit.setPlainText("")
     page.initcodebuilder_5()
     check("界面：空输入不崩", page.textEdit_2.toPlainText() == "",
@@ -636,8 +664,8 @@ def main():
     check("界面：REGS.WRITE 生成 8 行", len(ui_regs) == 8, str(len(ui_regs)))
     check("界面：首行与纯函数一致",
           ui_regs[0] == "0x15,0x00,0x00,0x02,0x03,0x01,", ui_regs[0])
-    check("界面：格式提示报出条数", "8" in page.format_hint.text(),
-          page.format_hint.text())
+    check("界面：格式提示报出条数", "8" in page.build_status.text(),
+          page.build_status.text())
 
     page.close()
     app.processEvents()

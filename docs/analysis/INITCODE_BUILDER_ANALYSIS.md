@@ -127,3 +127,65 @@ REGS.WRITE 有多个问题时只显示 `…另有 N 处问题：<第一条>`，�
 输出：页面最小尺寸、radio/按钮清单、各文本框尺寸、placeholder 原文、
 以及三个实测（混合输入被丢弃的行、格式提示被覆盖、反向解析状态），
 并生成 `devtools/shots_initcode/initcode_page.png`（1360×840）。
+
+---
+
+## 6. 实现记录（2026-12-10，P0-1 / P0-2 已落地；P0-3 按「UI 不动」暂缓）
+
+### 6.1 改了什么
+
+| 项 | 实现 |
+| --- | --- |
+| P0-1 丢弃行可见 | 新增三个纯函数：`line_stats(text, prefix_re)`（按行过滤的 5 种格式）、`regs_line_stats(text)`（REGS.WRITE 可跨行，按「该行是否属于某条语句」算）、`dropped_summary(dropped)`（一行摘要 + tooltip 全文）。6 个 *Builder 生成完后统一调用状态接口 |
+| P0-2 提示栏拆分 | `format_hint` 只负责「当前格式: xxx」（由 `select_command` 设置，生成时不再改写）；新增 `build_status` 标签插在它下面一行，显示 `已生成 N 条 · 丢弃 M 行` + 丢弃示例首行，颜色按 ok/warn/bad 取 theme token，`TextSelectableByMouse` 可选中复制；完整丢弃清单（前 50 行，带行号原文）与解析问题全文放 tooltip；切格式 / Clear 时清空 |
+| P0-3 等宽字体 | **未做**（用户要求 UI 不动）；这条仍是独立的 15 分钟改动，随时可补 |
+
+细节：
+
+- **注释和空行不算丢弃**：`line_stats` 复用 `_strip_comments`，`#` / `//` / `/* */` 行与空行不计入 `total`，也不进 dropped；
+- **全失败与不匹配分开报**：`matched > 0` 但 0 条 → 「未生成 initcode：N 行匹配到前缀，但都有问题」；
+  `matched == 0` → 「N 行都不符合当前格式」；
+- mipi.write / REGS.WRITE 原有的 `result.error`（块类型不匹配、没有 DCS 命令、缺 `)` 等）不再塞进
+  `format_hint`，而是计入状态行的「有 N 处问题」并把全文放进 tooltip。
+
+### 6.2 实测（改后）
+
+输入：
+
+```
+mipi.write 0x39 0xD7 0x10 0x0C
+2026-12-10 10:00:00.123  irrelevant log line
+mipi.write 0x29 0x75 0x03 0x04
+```
+
+界面现在显示：
+
+```
+当前格式: mipi.write
+已生成 2 条 · 丢弃 1 行
+丢弃示例：第 2 行 2026-12-10 10:00:00.123  irrelevant log
+```
+
+切换到 Rxx / 点 Clear 会清空第二三行；把注释和空行加进去不会再算成丢弃。
+
+### 6.3 验证
+
+- `devtools/check_initcode.py`：**140 → 145 项**，新增 5 条断言（混合输入报「丢弃 1 行」、
+  tooltip 含行号与原文、注释空行不算丢弃、生成后 `format_hint` 不被覆盖、全失败时状态行给原因）；
+  三条旧断言（格式提示报条数）改为读 `build_status`；
+- `run_checks.py` **11/11**；页面最小尺寸 666×612 → **666×637**（多一行状态），仍在窗口内；
+- 截图 `devtools/shots_initcode/initcode_page.png` 已更新。
+
+### 6.4 踩坑
+
+1. 状态行文案一开始把「不匹配」和「匹配了但解析失败」写成同一句，实际场景差别很大（前者是格式选错，
+   后者是数据有问题），拆成两句后 hint 才有用；
+2. 测试断言 `"丢弃" not in text` 被「没有丢弃行」误伤，改成同时断言 `丢弃 0 行` 不存在 且
+   `没有丢弃行` 存在；
+3. `build_status` 必须用 `verticalLayout.insertWidget(index_of(format_hint) + 1, ...)` 插进去，
+   不能改成新的 QVBoxLayout —— 那样会动到 .ui 的布局（用户要求 UI 不动）。
+4. `.ui` 里两个文本框写死了 `setMinimumHeight(260)`：加了状态行之后，1280×800 下竖向空间不够，
+   布局把 `format_hint` 压到文本框上（实测重叠 4848px²，`check_layout` 直接报）——
+   代码里把这两个文本框的最小高度放宽到 160 即可（大窗口仍自动长回 275，视觉不变）。
+
+

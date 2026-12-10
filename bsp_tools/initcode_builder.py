@@ -1,4 +1,5 @@
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QLabel, QWidget
 from ui_initcode_builder import Ui_InitcodeBuilder
 from base_tool_page import BaseToolPage
 import re
@@ -192,6 +193,62 @@ def _byte_text(value):
     if not 0 <= number <= 0xff:
         return None
     return "0x{:02x}".format(number)
+
+
+# =====================================================================
+# 丢弃行统计：说明「哪些内容没参与解析」，避免整段日志粘进来时被静默吃掉
+# =====================================================================
+
+def line_stats(text, prefix_re):
+    """统计按行过滤的格式：有效行数 / 命中前缀的行数 / 被丢弃的行。
+
+    纯注释行和空行不算丢弃（本来就不该解析）；返回值：
+        (total, matched, dropped)
+        dropped = [(行号, 原始行文本), ...]
+    """
+    total = matched = 0
+    dropped = []
+    for lineno, code, raw in _strip_comments(text or ""):
+        line = code.strip()
+        if not line:
+            continue
+        total += 1
+        if prefix_re.match(line):
+            matched += 1
+        else:
+            dropped.append((lineno, (raw or line).strip()))
+    return total, matched, dropped
+
+
+def regs_line_stats(text):
+    """REGS.WRITE 是按语句解析的（可跨行），按「这一行是否属于某条语句」统计。"""
+    total = matched = 0
+    dropped = []
+    depth = 0
+    for lineno, code, raw in _strip_comments(text or ""):
+        line = code.strip()
+        if not line:
+            continue
+        total += 1
+        if depth > 0 or _REGS_WRITE_RE.match(line):
+            matched += 1
+            depth = max(0, depth + line.count("(") - line.count(")"))
+            continue
+        dropped.append((lineno, (raw or line).strip()))
+    return total, matched, dropped
+
+
+def dropped_summary(dropped, limit=3):
+    """丢弃行 → (一行摘要, 完整清单)；完整清单给 tooltip 用。"""
+    if not dropped:
+        return "", ""
+    brief = "；".join("第 {} 行 {}".format(no, text[:40]) for no, text in dropped[:limit])
+    if len(dropped) > limit:
+        brief += " 等 {} 行".format(len(dropped))
+    lines = ["第 {} 行：{}".format(no, text) for no, text in dropped[:50]]
+    if len(dropped) > 50:
+        lines.append("……共 {} 行（只列前 50 行）".format(len(dropped)))
+    return brief, "\n".join(lines)
 
 
 def block_header(payload_count):
@@ -771,6 +828,23 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         self.lineEdit.setPlaceholderText("GEN_WR")
         self.format_hint.setProperty("hint", True)
 
+        # .ui 里两个文本框写死了 minimumHeight=260；多出状态行后，小窗口（1280×800）
+        # 的竖向空间不够，布局会把 format_hint 压到文本框上（实测重叠 12px）。
+        # 这里允许它们缩到 160，大窗口仍会自动长回原来的高度。
+        self.textEdit.setMinimumHeight(160)
+        self.textEdit_2.setMinimumHeight(160)
+
+        # 生成结果的状态行（格式提示归 format_hint，这里只放「生成了多少 / 丢了多少」）。
+        # 插到 format_hint 下面，不挪其它控件。
+        self.build_status = QLabel(self)
+        self.build_status.setProperty("hint", True)
+        self.build_status.setWordWrap(True)
+        self.build_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.build_status.clear()
+        hint_index = self.verticalLayout.indexOf(self.format_hint)
+        self.verticalLayout.insertWidget(
+            hint_index + 1 if hint_index >= 0 else 1, self.build_status)
+
         self.radioButton.setChecked(True)
 
         self.pushButton.clicked.connect(self.initcodebuilder_1)
@@ -806,9 +880,61 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
 
     def on_clear(self):
         self.clear_textedits(self.textEdit, self.textEdit_2)
+        self._clear_build_status()
 
     def on_copy(self):
         self.copy_to_clipboard(self.textEdit_2)
+
+    # ---------- 生成状态（生成多少 / 丢了多少） ----------
+
+    def _clear_build_status(self):
+        if hasattr(self, "build_status"):
+            self.build_status.clear()
+            self.build_status.setToolTip("")
+
+    def _set_build_status(self, entries, matched, total, dropped, problems=""):
+        """一行摘要 + tooltip 全文：丢了多少行、问题在哪。
+
+        format_hint 只负责「当前格式」，状态一律写这里，避免两边互相覆盖。
+        """
+        problem_lines = [line for line in (problems or "").splitlines() if line.strip()]
+        if not total:
+            text = "没有可解析的内容（空输入或全是注释）"
+            tone = "muted"
+        elif not entries:
+            if matched:
+                text = "未生成 initcode：{} 行匹配到前缀，但都有问题".format(matched)
+            else:
+                text = "未生成 initcode：{} 行都不符合当前格式".format(total)
+            tone = "bad"
+        else:
+            parts = ["已生成 {} 条".format(entries)]
+            if matched and matched != entries:
+                parts.append("参与解析 {} 行".format(matched))
+            if dropped:
+                parts.append("丢弃 {} 行".format(len(dropped)))
+            elif not problem_lines:
+                parts.append("没有丢弃行")
+            if problem_lines:
+                parts.append("有 {} 处问题".format(len(problem_lines)))
+            text = " · ".join(parts)
+            tone = "warn" if (dropped or problem_lines) else "ok"
+
+        tooltip = []
+        if dropped:
+            brief, full = dropped_summary(dropped)
+            text += "\n丢弃示例：{}".format(brief)
+            tooltip.append("被丢弃的行：\n" + full)
+        if problem_lines:
+            tooltip.append("解析问题：\n" + "\n".join(problem_lines))
+
+        colors = {"ok": theme.SUCCESS, "warn": theme.WARNING,
+                  "bad": theme.DANGER, "muted": theme.TEXT_MUTED}
+        self.build_status.setText(text)
+        self.build_status.setToolTip("\n\n".join(tooltip))
+        self.build_status.setStyleSheet(
+            "color: {}; font-size: 12px; background: transparent;".format(
+                colors.get(tone, theme.TEXT_MUTED)))
 
     # ================= 反向解析：initcode → DCS 命令 + 参数 =================
 
@@ -913,6 +1039,7 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         """根据选中的单选按钮更新文本框和连接的槽函数"""
         self.textEdit.clear()
         self.textEdit_2.clear()
+        self._clear_build_status()
 
         # 断开 build 按钮的所有连接
         try:
@@ -999,6 +1126,9 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
                 values.append(value)
         flush()
         self.textEdit_2.setPlainText("\n".join(output_rows))
+        total, matched, dropped = line_stats(
+            self.textEdit.toPlainText(), _PREFIX_WRITEADDR)
+        self._set_build_status(len(output_rows), matched, total, dropped)
 
     def initcodebuilder_2(self):
         """处理 Write(Command) / Write(Parameter) 格式。
@@ -1026,6 +1156,9 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
                 values.append(value)
         flush()
         self.textEdit_2.setPlainText("\n".join(output_rows))
+        total, matched, dropped = line_stats(
+            self.textEdit.toPlainText(), _PREFIX_WRITE_COMMAND)
+        self._set_build_status(len(output_rows), matched, total, dropped)
 
     def initcodebuilder_3(self):
         """处理 Rxx 格式。
@@ -1043,6 +1176,9 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
                 continue
             output_rows.append(_initcode_row(values[0], values[1:]))
         self.textEdit_2.setPlainText("\n".join(output_rows))
+        total, matched, dropped = line_stats(
+            self.textEdit.toPlainText(), _PREFIX_RXX)
+        self._set_build_status(len(output_rows), matched, total, dropped)
 
     def initcodebuilder_4(self):
         """处理 GEN_WR 等格式。
@@ -1065,6 +1201,9 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
                 continue
             output_rows.append(_initcode_row(values[0], values[1:]))
         self.textEdit_2.setPlainText("\n".join(output_rows))
+        total, matched, dropped = line_stats(
+            self.textEdit.toPlainText(), _instruction_re(names))
+        self._set_build_status(len(output_rows), matched, total, dropped)
 
     def initcodebuilder_5(self):
         """处理 mipi.write 格式：一行一条命令 → 一条 initcode。
@@ -1077,21 +1216,9 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         result = parse_mipi_write(self.textEdit.toPlainText())
         entries = list(result)
         self.textEdit_2.setPlainText("\n".join(to_dcs(entry) for entry in entries))
-
-        if not entries:
-            first = result.error.splitlines()[0] if result.error else \
-                "没有以 mipi.write 开头的行（其余内容已丢弃）"
-            self.format_hint.setText("当前格式: mipi.write · " + first)
-            return
-
-        if result.error:
-            problems = result.error.splitlines()
-            self.format_hint.setText(
-                "当前格式: mipi.write · 已生成 {} 条，另有 {} 行有问题：{}".format(
-                    len(entries), len(problems), problems[0]))
-        else:
-            self.format_hint.setText(
-                "当前格式: mipi.write · 已生成 {} 条 initcode".format(len(entries)))
+        total, matched, dropped = line_stats(
+            self.textEdit.toPlainText(), _MIPI_WRITE_RE)
+        self._set_build_status(len(entries), matched, total, dropped, result.error)
 
     def initcodebuilder_6(self):
         """处理 REGS.WRITE 格式：一条语句 → 一条 initcode。
@@ -1103,18 +1230,5 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         result = parse_regs_write(self.textEdit.toPlainText())
         entries = list(result)
         self.textEdit_2.setPlainText("\n".join(to_dcs(entry) for entry in entries))
-
-        if not entries:
-            first = result.error.splitlines()[0] if result.error else \
-                "没有以 REGS.WRITE 开头的语句（其余内容已丢弃）"
-            self.format_hint.setText("当前格式: REGS.WRITE · " + first)
-            return
-
-        if result.error:
-            problems = result.error.splitlines()
-            self.format_hint.setText(
-                "当前格式: REGS.WRITE · 已生成 {} 条，另有 {} 处问题：{}".format(
-                    len(entries), len(problems), problems[0]))
-        else:
-            self.format_hint.setText(
-                "当前格式: REGS.WRITE · 已生成 {} 条 initcode".format(len(entries)))
+        total, matched, dropped = regs_line_stats(self.textEdit.toPlainText())
+        self._set_build_status(len(entries), matched, total, dropped, result.error)

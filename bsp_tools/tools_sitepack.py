@@ -80,6 +80,9 @@ PACK_ITEMS = [
     ("input", "输入子系统", "dumpsys_input.txt", "dumpsys input", 45),
     ("thermal", "温度服务", "dumpsys_thermalservice.txt",
      "dumpsys thermalservice", 25),
+    # `adb bugreport` 是 host 侧命令（会把整份报告写成 zip），走 HOST_ITEMS 通道；
+    # 体量大（10~60MB）、耗时长（1~5 分钟），默认不勾。
+    ("bugreport", "完整 bugreport", "bugreport.zip", "adb bugreport", 240),
 ]
 
 #: 按界面分组显示（key 必须覆盖 PACK_ITEMS 全部条目）
@@ -88,11 +91,15 @@ GROUP_ORDER = [
                   "mount", "ps", "meminfo", "interrupts"]),
     ("显示相关", ["display", "sf", "sf_latency", "sysfs_display", "brightness",
                   "wm", "gpio", "screenshot", "vendor_display"]),
-    ("日志与状态", ["logcat", "logcat_crash", "battery", "input", "thermal"]),
+    ("日志与状态", ["logcat", "logcat_crash", "battery", "input", "thermal",
+                  "bugreport"]),
 ]
 
 #: 这些项走二进制通道（PNG 不能按文本写）
 BINARY_ITEMS = {"screenshot"}
+
+#: 这些项是 host 侧命令（`adb bugreport` 自己写 zip），不套 `adb shell`
+HOST_ITEMS = {"bugreport"}
 
 DEFAULT_ON = {"props", "props_display", "dmesg", "logcat", "logcat_crash",
               "display", "sf", "battery", "sysfs_display", "brightness", "wm",
@@ -208,6 +215,21 @@ class Collector(QThread):
                     return
                 self.step.emit(index - 1, total, label)
                 started = datetime.now()
+                if key in HOST_ITEMS:
+                    exit_code, payload = self._run_bugreport(tmp_dir, timeout)
+                    elapsed = (datetime.now() - started).total_seconds()
+                    if exit_code == 0 and payload > 0:
+                        meta.append((label, filename, command, exit_code, elapsed, payload))
+                        results.append((label, "ok", ""))
+                        self.line.emit("ok", "{} · {:.1f} MB · {:.1f}s".format(
+                            label, payload / (1024.0 * 1024), elapsed))
+                    else:
+                        detail = payload if isinstance(payload, str) else "bugreport 失败"
+                        meta.append((label, filename, command, exit_code, elapsed, 0))
+                        level = "timeout" if exit_code == -9 else "warn"
+                        results.append((label, level, detail))
+                        self.line.emit(level, "{} · {}".format(label, detail))
+                    continue
                 if key in BINARY_ITEMS:
                     exit_code, payload = self._run_binary(key, timeout)
                     elapsed = (datetime.now() - started).total_seconds()
@@ -319,6 +341,41 @@ class Collector(QThread):
             return (completed.returncode or -1), "截图失败：{}".format(
                 detail or "设备无权限")
         return 0, data
+
+    def _run_bugreport(self, tmp_dir, timeout):
+        """跑 `adb bugreport`（host 侧），把它生成的 zip 收进现场包。
+
+        返回 (exit_code, 文件字节数) 或 (exit_code, 错误文本)。
+        老版本 adb 不支持传路径，所以把工作目录指到临时目录、不给路径参数，
+        再从目录里找它自己写出来的 zip。
+        """
+        args = self._adb_args() + ["bugreport"]
+        try:
+            completed = subprocess.run(
+                args, cwd=tmp_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return -9, "bugreport 超时（{}s 未完成）".format(timeout)
+        except Exception as exc:                               # noqa: BLE001
+            return -1, "bugreport 失败：{}".format(exc)
+        if completed.returncode != 0:
+            tail = (completed.stdout or b"").decode(errors="replace").strip()[-200:]
+            return completed.returncode, "bugreport 失败：{}".format(tail or "未知错误")
+        try:
+            names = [n for n in os.listdir(tmp_dir) if n.lower().endswith(".zip")]
+        except OSError:
+            names = []
+        if not names:
+            return -1, "bugreport 没有生成 zip（adb 版本过旧？）"
+        names.sort(key=lambda n: os.path.getsize(os.path.join(tmp_dir, n)), reverse=True)
+        source = os.path.join(tmp_dir, names[0])
+        target = os.path.join(tmp_dir, "bugreport.zip")
+        try:
+            if os.path.abspath(source) != os.path.abspath(target):
+                os.replace(source, target)
+            return 0, os.path.getsize(target)
+        except OSError as exc:
+            return -1, "bugreport 收集失败：{}".format(exc)
 
     # ---------- 打包 ----------
 
@@ -530,8 +587,12 @@ class SitePackSection(QWidget):
                     continue
                 box = QCheckBox(item[1], card)
                 box.setChecked(key in DEFAULT_ON)
-                box.setToolTip("{}\n超时：{}s\n{}".format(
-                    item[1], item[4], "adb shell " + item[3]))
+                command_text = item[3] if key in HOST_ITEMS else "adb shell " + item[3]
+                extra = ""
+                if key == "bugreport":
+                    extra = "\n体量 10~60MB、耗时 1~5 分钟，会明显拉长抓取时间"
+                box.setToolTip("{}\n超时：{}s\n{}{}".format(
+                    item[1], item[4], command_text, extra))
                 box.toggled.connect(self._refresh_counts)
                 self.boxes[key] = box
                 grid.addWidget(box, index // 4, index % 4)

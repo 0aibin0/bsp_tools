@@ -1131,6 +1131,11 @@ def main():
     check("分组里没有重复项", len(group_keys) == len(set(group_keys)))
     check("现场包含屏幕截图（二进制项）",
           "screenshot" in keys and "screenshot" in BINARY_ITEMS)
+    from tools_sitepack import HOST_ITEMS
+    check("现场包含完整 bugreport（host 侧命令）",
+          "bugreport" in keys and HOST_ITEMS == {"bugreport"})
+    check("bugreport 默认不勾（体量大、耗时长）",
+          "bugreport" not in DEFAULT_ON)
     check("现场包含显示配置 XML",
           any(k == "vendor_display" and "displayconfig" in item[3]
               for k in keys for item in PACK_ITEMS if item[0] == k))

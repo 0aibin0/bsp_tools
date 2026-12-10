@@ -182,7 +182,16 @@
 | P2-3 | manifest | 新增 `manifest.json`（项/文件/命令/退出码/耗时/字节/级别/备注/SN） |
 | P2-4 | 文案占高度 | 顶部说明收进卡片 tooltip |
 
-抓取项：18 → **22 个**；`screenshot` 进 `BINARY_ITEMS`；默认勾选 14 个。
+抓取项：18 → **23 个**；`screenshot` 进 `BINARY_ITEMS`，`bugreport` 进 `HOST_ITEMS`；默认勾选 14 个。
+
+### 8.1b 补：完整 bugreport
+
+- 新增 `bugreport` 项（`adb bugreport`，240s，**默认不勾**）：host 侧命令，直接把 adb 生成的
+  `bugreport-*.zip` 改名成 `bugreport.zip` 收进现场包（老版本 adb 不支持传路径，所以把
+  `cwd` 指到临时目录、不给路径参数，再从目录里找 zip）。
+- 勾选后「最慢单项」会显示 240s，tooltip 提示「体量 10~60MB、1~5 分钟，会明显拉长抓取时间」，
+  避免误勾后以为卡死。
+- 失败/超时时只影响这一项，明细里写清楚（例如 `bugreport 没有生成 zip（adb 版本过旧？）`）。
 
 ### 8.2 实测
 

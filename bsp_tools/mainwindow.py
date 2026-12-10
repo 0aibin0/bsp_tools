@@ -978,7 +978,15 @@ class MainWindow(QMainWindow):
 
     def show_changelog(self):
         self._info_box("更新日志",
-                       "v3.2.53 (2026-12-10, 当前)\n"
+                       "v3.2.54 (2026-12-10, 当前)\n"
+                       "  - 全项目清理无引用代码：删除 37 个死函数/常量/方法、45 个未用\n"
+                       "    import（+148 / -290 行），功能不变（selftest 443 项、\n"
+                       "    check_initcode 154 项全过）。\n"
+                       "  - 打包精简：修掉 Qt 翻译文件过滤 bug（qtbase_*.qm 25 个一直没被\n"
+                       "    跳过）、去掉 Qt5Svg/Qt5DBus、excludes 补 argparse/tarfile/\n"
+                       "    decimal/bz2/lzma、开启 optimize=2。\n"
+                       "  - exe 22.01 MB → 20.04 MB（-2.06 MB / -8.9%）。\n\n"
+                       "v3.2.53 (2026-12-10)\n"
                        "  - Initcode Builder 大改：\n"
                        "    · 生成后报出「已生成 N 条 · 丢弃 M 行」，丢弃行的行号与原文\n"
                        "      在 tooltip 里（注释和空行不算丢弃），不再静默吃数据\n"

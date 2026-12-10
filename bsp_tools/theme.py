@@ -160,7 +160,7 @@ def current_mode():
 
 # 版本信息
 APP_NAME = "DisplayTools"
-APP_VERSION = "v3.2.53"
+APP_VERSION = "v3.2.54"
 APP_AUTHOR = "a1bin"
 
 # ===== 尺寸 =====

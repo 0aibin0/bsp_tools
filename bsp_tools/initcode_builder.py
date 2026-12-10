@@ -910,6 +910,12 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         self.line.setVisible(False)
         self.line_2.setVisible(False)
         self.gridLayout_2.setVerticalSpacing(6)
+        # .ui 的 groupBox 标题「命令格式」会占掉顶部一条（QSS 里 margin-top 10 +
+        # padding-top 14 是给标题让位的），卡片内容因此比左边文本框低 24px。
+        # 去掉标题后把这部分让位也去掉，边框和首行才真正与左侧对齐。
+        self.groupBox.setTitle("")
+        self.groupBox.setStyleSheet("QGroupBox { margin-top: 0px; padding: 0px; }")
+        self.gridLayout_2.setContentsMargins(12, 10, 12, 10)
 
         self._output_raw = ""
         self._reverse_raw = ""

@@ -221,7 +221,11 @@ QSS 里 `QTextEdit[code="true"] { font-family: <等宽> }` 负责换字体（专
   Build 那行会把页面最小宽度从 666 顶到 919，1100 宽窗口就放不下；分行后最小宽度 **728**；
 - 正向输出统一走 `_set_output_text()`（记住原始文本 `_output_raw`），反向输出走
   `_render_reverse_output()` → `_reverse_raw`，这样逗号开关能在不改动解析结果的前提下重渲染；
-- `_show_status_text(text, tooltip, tone)` 抽成统一入口，文件读写、逗号、生成结果都走它。
+- `_show_status_text(text, tooltip, tone)` 抽成统一入口，文件读写、逗号、生成结果都走它；
+- **格式卡去掉「命令格式」标题并对齐左侧**（用户 2026-12-10 追加）：`groupBox.setTitle("")` +
+  实例样式表把 QSS 给标题让位的 `margin-top:10px / padding-top:14px` 归零、`gridLayout_2`
+  内容边距改 12/10/12/10。实测卡片边框与左侧文本框 top 都是 14px、首个 radio 与文本框首行同为 25px
+  （改之前分别是 24 / 48）。
 
 ### 验证
 

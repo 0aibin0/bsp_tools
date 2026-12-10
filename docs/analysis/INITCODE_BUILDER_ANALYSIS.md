@@ -226,6 +226,9 @@ QSS 里 `QTextEdit[code="true"] { font-family: <等宽> }` 负责换字体（专
   实例样式表把 QSS 给标题让位的 `margin-top:10px / padding-top:14px` 归零、`gridLayout_2`
   内容边距改 12/10/12/10。实测卡片边框与左侧文本框 top 都是 14px、首个 radio 与文本框首行同为 25px
   （改之前分别是 24 / 48）。
+- **输出框关掉自动换行**（用户反馈"分不清哪一行"）：输入框、输出框、反向输入/输出四个 hex 框
+  `setLineWrapMode(QTextEdit.NoWrap)`，一行严格对应一条 initcode，长包改为横向滚动；
+  「解析清单」还是描述文本，保持换行。
 
 ### 验证
 

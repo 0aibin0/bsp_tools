@@ -1,6 +1,7 @@
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QWidget)
+from PyQt5.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QTextEdit,
+                             QWidget)
 from PyQt5.QtWidgets import QShortcut
 from ui_initcode_builder import Ui_InitcodeBuilder
 from base_tool_page import BaseToolPage
@@ -856,6 +857,11 @@ class InitcodeBuilderPage(BaseToolPage, Ui_InitcodeBuilder):
         # 这里允许它们缩到 160，大窗口仍会自动长回原来的高度。
         self.textEdit.setMinimumHeight(160)
         self.textEdit_2.setMinimumHeight(160)
+        # 一行就是一条 initcode：开着自动换行时，一条 30+ 字节的包会被折成两三行，
+        # 视觉上分不清每条从哪开始（用户 2026-12-10 反馈）。关掉换行改用横向滚动。
+        for edit in (self.textEdit, self.textEdit_2,
+                     self.reverse_input, self.reverse_output):
+            edit.setLineWrapMode(QTextEdit.NoWrap)
 
         # 生成结果的状态行（格式提示归 format_hint，这里只放「生成了多少 / 丢了多少」）。
         # 插到 format_hint 下面，不挪其它控件。

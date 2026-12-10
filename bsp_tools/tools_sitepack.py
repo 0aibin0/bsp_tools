@@ -21,10 +21,7 @@ import zipfile
 from datetime import datetime
 
 from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog,
-                             QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-                             QLineEdit, QMenu, QMessageBox, QProgressBar,
-                             QSpinBox, QTextBrowser, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox, QProgressBar, QSpinBox, QTextBrowser, QVBoxLayout, QWidget
 
 import app_config
 import theme

@@ -11,13 +11,9 @@ import json
 import os
 import sys
 
-from PyQt5.QtCore import (Qt, QTimer, QDateTime, QPropertyAnimation, QEasingCurve,
-                          QRect, QUrl, QThread, QProcess, pyqtSignal)
+from PyQt5.QtCore import Qt, QTimer, QDateTime, QPropertyAnimation, QEasingCurve, QRect, QUrl, QProcess
 from PyQt5.QtGui import QIcon, QKeySequence, QDesktopServices
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QLabel,
-                             QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
-                             QStackedWidget, QFrame, QShortcut, QSizePolicy,
-                             QComboBox)
+from PyQt5.QtWidgets import QApplication, QMainWindow, QLabel, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QStackedWidget, QShortcut, QComboBox
 
 import app_config
 import app_runtime
@@ -26,7 +22,6 @@ import command_store
 import info_dialog
 import theme
 import toolchain
-import ui_widgets
 from sidebar import Sidebar
 
 
@@ -470,9 +465,6 @@ class MainWindow(QMainWindow):
         self.toast("上次运行异常退出，详情见 crash.log", "warning", 3600)
         self.crash_notice = notice
 
-    def show_toolchain_help(self):
-        self.show_settings()
-
     def show_settings(self):
         from settings_dialog import SettingsDialog
 
@@ -542,14 +534,6 @@ class MainWindow(QMainWindow):
     def _apply_device_status(self, ok, desc, devices):
         """后台探测结果回到主线程后更新状态栏与设备下拉框。"""
         self.set_device_status(f"设备：{desc}", ok)
-        self._fill_device_combo(devices)
-
-    def _refresh_device_combo(self):
-        """把在线设备填进下拉框（同步取一次，供按钮/手动刷新用）。"""
-        try:
-            devices = toolchain.online_devices()
-        except Exception:                                  # noqa: BLE001
-            devices = []
         self._fill_device_combo(devices)
 
     def _fill_device_combo(self, devices):

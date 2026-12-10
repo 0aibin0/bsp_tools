@@ -145,21 +145,6 @@ class Ui_ShellTools(object):
         self.controlScroll.setMinimumWidth(400)
         self.controlScroll.setWidget(self.controlPanel)
 
-    # ---------- 各分组构建（只负责建控件，放置由 setupUi 决定）----------
-
-    def _build_adb_group(self, parent):
-        """**已下线**：原来放 wm size / dumpsys / device info。
-
-        三个查询都搬走了：
-        - wm size、dumpsys display → 常用工具页「显示调试」（分辨率 / 密度 /
-          刷新率 卡片 + Panel / 显示信息 卡片）
-        - device info → 常用工具页「设备信息」模块
-        - remount / cmdline / devices / root / debugfs / reboot → 侧边栏快捷操作
-
-        保留这个方法是为了不留死引用（setupUi 不再调用它）。
-        """
-        return None
-
     def _build_download_group(self, parent):
         self.groupBox_dl, dl_layout = self._group(parent, "groupBox_dl", "Download Mode")
         dl_row = QtWidgets.QHBoxLayout()

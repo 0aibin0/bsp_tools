@@ -17,7 +17,6 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QSizePolicy, QSplitter)
 
 import theme
-import ui_widgets as W
 from base_tool_page import BaseToolPage
 from command_runner import CommandRunner
 from tools_log import LogAnalyzerSection

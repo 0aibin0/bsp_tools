@@ -7,8 +7,7 @@ PageUp·PageDown / 拖动滚动条都能翻。
 """
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QPlainTextEdit,
-                             QPushButton, QDialogButtonBox, QApplication)
+from PyQt5.QtWidgets import QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QDialogButtonBox, QApplication
 
 import theme
 
@@ -92,10 +91,6 @@ class InfoDialog(QDialog):
                 keep_open = False
         if not keep_open:
             self.accept()
-
-    def clicked_action(self):
-        """哪个额外按钮被点了（没点返回 None），给调用方判断用。"""
-        return self._clicked_action
 
     def is_scrollable(self):
         """正文是不是超出可视区域了（给自测用）。"""

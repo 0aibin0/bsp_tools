@@ -9,13 +9,9 @@ import os
 import re
 from datetime import datetime
 
-from PyQt5.QtCore import Qt, QTimer, QRectF
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QPainter, QColor, QPen, QFont
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-                             QComboBox, QCheckBox, QTableWidget, QTableWidgetItem,
-                             QHeaderView, QLabel, QAbstractItemView, QFileDialog,
-                             QDialog, QDialogButtonBox, QFormLayout, QSpinBox,
-                             QDoubleSpinBox)
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QGridLayout, QComboBox, QCheckBox, QTableWidget, QTableWidgetItem, QHeaderView, QLabel, QAbstractItemView, QFileDialog, QDialog, QDialogButtonBox, QFormLayout, QSpinBox, QDoubleSpinBox
 
 import app_config
 import theme
@@ -666,17 +662,3 @@ class PerfSection(QWidget):
     def on_page_shown(self):
         if not self.samples:
             self.status_label.setText("未开始 · 点击「开始监控」采集数据")
-
-    def stop_sampling(self):
-        self.stop()
-        # 采样用的 QProcess 也要收掉，否则退出时会报
-        # "QProcess: Destroyed while process is still running"
-        process = getattr(self, "_process", None)
-        if process is not None:
-            try:
-                from PyQt5.QtCore import QProcess
-                if process.state() != QProcess.NotRunning:
-                    process.kill()
-                    process.waitForFinished(1500)
-            except Exception:
-                pass

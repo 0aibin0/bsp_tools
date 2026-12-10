@@ -33,7 +33,11 @@ EXCLUDES = [
     'PyQt5.QtSql', 'PyQt5.QtTest', 'PyQt5.QtDesigner', 'PyQt5.QtHelp',
     'PyQt5.QtXmlPatterns', 'PyQt5.QtTextToSpeech', 'PyQt5.QtRemoteObjects',
     'PyQt5.QtOpenGL', 'PyQt5.Qt3DCore', 'PyQt5.QtCharts', 'PyQt5.QtDataVisualization',
+    'PyQt5.QtSvg', 'PyQt5.QtDBus',
     'tkinter', 'unittest', 'pydoc', 'doctest', 'pdb',
+    # 2026-12 精简：项目里没直接 import 过这些，都是依赖链顺手带进来的
+    # （bz2/lzma 只被 zipfile 在导入时 try/except 兜底，sitepack 只用 DEFLATED）
+    'argparse', 'tarfile', 'decimal', 'bz2', 'lzma',
 ]
 
 # PyQt5 的 hook 会把整个 Qt5/bin 目录搬进来，光靠上面的 excludes（只作用于
@@ -51,9 +55,11 @@ BINARY_SKIP_PREFIXES = (
     'qt5printsupport', 'qt5sensors', 'qt5serialport', 'qt5sql',
     'qt5multimedia', 'qt5websockets', 'qt5webchannel',
     'qt5texttospeech', 'qt5positioning', 'qt5location',
+    'qt5svg', 'qt5dbus',
     'd3dcompiler_47', 'qml',
     # Qt 自带的多语言翻译：界面文案都是自己的中文，不需要这些 .qm
-    'qt_',
+    # （注意 Qt 的翻译文件叫 qtbase_xx.qm，只写 'qt_' 匹配不到，2026-12 修正）
+    'qt_', 'qtbase_',
     # 生产环境只用 qwindows；offscreen/minimal/webgl 会白解包几 MB
     'qminimal', 'qoffscreen', 'qwebgl',
     # 只用到 PNG/ICO；JPEG/GIF/TIFF/WebP/SVG 等图片插件不需要
@@ -83,6 +89,9 @@ a = Analysis(
     runtime_hooks=[],
     excludes=EXCLUDES,
     noarchive=False,
+    # -OO：去掉 docstring、断言之外只留必要字节码（源码里的注释本来就不进包），
+    # 实测 PYZ 小一点，功能不受影响（没有依赖 __doc__ 的代码路径）。
+    optimize=2,
 )
 
 # 过滤掉用不到的 Qt 二进制（见 BINARY_SKIP_PREFIXES 的说明）

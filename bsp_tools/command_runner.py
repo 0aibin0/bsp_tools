@@ -12,9 +12,8 @@ import os
 import re
 import subprocess
 
-from PyQt5.QtCore import QThread, pyqtSignal, Qt
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPlainTextEdit,
-                             QApplication, QSizePolicy)
+from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPlainTextEdit, QApplication, QSizePolicy
 
 import theme
 import toolchain

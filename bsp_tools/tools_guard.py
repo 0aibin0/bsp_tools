@@ -21,11 +21,9 @@ import re
 import subprocess
 from datetime import datetime
 
-from PyQt5.QtCore import QProcess, Qt, QTimer
+from PyQt5.QtCore import QProcess, Qt
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-                             QComboBox, QCheckBox, QTableWidget, QTableWidgetItem,
-                             QHeaderView, QFileDialog, QAbstractItemView)
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QGridLayout, QComboBox, QCheckBox, QTableWidget, QTableWidgetItem, QHeaderView, QFileDialog, QAbstractItemView
 
 import theme
 import toolchain

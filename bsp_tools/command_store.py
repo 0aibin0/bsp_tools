@@ -18,8 +18,6 @@
 """
 
 import app_data
-
-FAVORITES_NAME = app_data.DATA_NAME
 #: 命令面板「最近使用」最多保留几条
 MAX_RECENT = 10
 
@@ -217,11 +215,4 @@ def store():
     global _instance
     if _instance is None:
         _instance = CommandStore()
-    return _instance
-
-
-def reload_store(path=None, data=None):
-    """测试用：丢掉缓存重新读盘（可指定别的文件或直接注入数据层）。"""
-    global _instance
-    _instance = CommandStore(path, data=data)
     return _instance

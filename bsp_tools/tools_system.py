@@ -4,11 +4,8 @@
 系统层面的常用调试入口。
 """
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-                             QLineEdit, QComboBox)
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QGridLayout, QLineEdit, QComboBox
 
-import theme
 import ui_widgets as W
 from command_runner import CommandRunner
 

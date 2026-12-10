@@ -1,5 +1,4 @@
-from PyQt5.QtWidgets import QWidget, QTextEdit, QLabel, QApplication
-from PyQt5.QtCore import QTimer
+from PyQt5.QtWidgets import QWidget, QTextEdit, QApplication
 
 
 class BaseToolPage(QWidget):
@@ -17,9 +16,3 @@ class BaseToolPage(QWidget):
             text = edit.toPlainText()
             if text.strip():
                 QApplication.clipboard().setText(text)
-
-    def show_status_tip(self, label, text, duration=3000):
-        """在指定 label 显示临时提示文字，duration 毫秒后自动清除"""
-        if isinstance(label, QLabel):
-            label.setText(text)
-            QTimer.singleShot(duration, lambda: label.setText(""))

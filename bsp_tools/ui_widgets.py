@@ -2,9 +2,7 @@
 
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (QFrame, QVBoxLayout, QHBoxLayout, QLabel,
-                             QPushButton, QWidget, QSizePolicy, QScrollArea,
-                             QGraphicsDropShadowEffect)
+from PyQt5.QtWidgets import QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QGraphicsDropShadowEffect
 
 import theme
 
@@ -218,13 +216,3 @@ def mark_code_view(widget):
     style.unpolish(widget)
     style.polish(widget)
     return widget
-
-
-def scrollable(inner, parent=None):
-    """把控件包进竖向滚动区，窗口变小时依然可用。"""
-    area = QScrollArea(parent)
-    area.setWidgetResizable(True)
-    area.setFrameShape(QFrame.NoFrame)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    area.setWidget(inner)
-    return area

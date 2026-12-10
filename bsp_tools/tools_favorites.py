@@ -11,9 +11,7 @@
 import os
 
 from PyQt5.QtCore import Qt, QSize
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
-                             QListWidgetItem, QLineEdit, QComboBox, QLabel,
-                             QMessageBox, QSplitter)
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QListWidget, QListWidgetItem, QLineEdit, QComboBox, QLabel, QMessageBox, QSplitter
 
 import theme
 import ui_widgets as W

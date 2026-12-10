@@ -28,7 +28,6 @@ UNISOC 的 kernel 格式（本工具里 Kernel 就是它）：
 
 from PyQt5.QtWidgets import QButtonGroup, QHBoxLayout, QRadioButton, QFrame
 
-import theme
 import ui_widgets as W
 from base_tool_page import BaseToolPage
 import ui_transform
@@ -254,12 +253,6 @@ class TransformPage(BaseToolPage):
         self.pushButton.setText(spec[5])
         self.direction_hint.setText(spec[2])
         return spec[0]
-
-    def current_direction(self):
-        return self._direction
-
-    def is_direction(self, key):
-        return self._direction == key
 
     # ================= 按钮 =================
 

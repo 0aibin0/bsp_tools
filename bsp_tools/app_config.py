@@ -15,9 +15,6 @@ import os
 
 import app_data
 
-#: 本机数据文件名（老的 config.ini 已合并进来）
-CONFIG_NAME = app_data.DATA_NAME
-
 
 def data_dir():
     """exe / 源码所在目录：DisplayTools.json、crash.log 都放这里。"""
@@ -104,12 +101,4 @@ def config():
     global _instance
     if _instance is None:
         _instance = AppConfig()
-    return _instance
-
-
-def reload_config():
-    """测试用：丢掉缓存重新读盘。"""
-    global _instance
-    app_data.reload_data()
-    _instance = AppConfig()
     return _instance

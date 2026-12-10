@@ -218,10 +218,3 @@ def data():
     if _instance is None:
         _instance = AppData()
     return _instance
-
-
-def reload_data(path=None):
-    """测试用：丢掉缓存重新读盘。"""
-    global _instance
-    _instance = AppData(path)
-    return _instance

@@ -1,7 +1,6 @@
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QTextEdit,
-                             QWidget)
+from PyQt5.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLabel, QTextEdit
 from PyQt5.QtWidgets import QShortcut
 from ui_initcode_builder import Ui_InitcodeBuilder
 from base_tool_page import BaseToolPage
@@ -46,8 +45,6 @@ PACKET_TYPES = {
 
 # 短包的负载长度是固定的；长包由长度字节自己说了算
 FIXED_PAYLOAD = {0x03: 1, 0x05: 1, 0x13: 2, 0x15: 2, 0x23: 3}
-
-HEADER_SIZE = 3     # 包头字节数
 MIN_ENTRY = 4       # 包头 + 长度字节
 
 # 输出风格：和界面「输出格式」下拉框里每一项的 data 一一对应

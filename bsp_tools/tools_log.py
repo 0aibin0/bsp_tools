@@ -12,11 +12,9 @@ import os
 import re
 from datetime import datetime
 
-from PyQt5.QtCore import QProcess, Qt, QTimer
+from PyQt5.QtCore import QProcess, QTimer
 from PyQt5.QtGui import QColor, QTextCharFormat, QTextCursor
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-                             QComboBox, QLineEdit, QPlainTextEdit, QFileDialog,
-                             QCheckBox, QLabel, QApplication, QInputDialog)
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QComboBox, QLineEdit, QPlainTextEdit, QFileDialog, QCheckBox, QLabel, QApplication, QInputDialog
 
 import app_data
 import app_presets

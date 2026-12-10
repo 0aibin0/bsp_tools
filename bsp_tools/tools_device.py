@@ -9,9 +9,8 @@ import re
 import subprocess
 from datetime import datetime
 
-from PyQt5.QtCore import QThread, pyqtSignal, Qt
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-                             QPlainTextEdit, QFileDialog, QLabel, QApplication)
+from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QGridLayout, QPlainTextEdit, QFileDialog, QLabel, QApplication
 
 import theme
 import toolchain

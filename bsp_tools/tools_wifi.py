@@ -6,8 +6,7 @@ IP 历史存在本机数据文件的 config 段里，下次直接下拉选择。
 
 import re
 
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QComboBox,
-                             QLabel, QMessageBox)
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QComboBox, QLabel, QMessageBox
 
 import app_config
 import theme

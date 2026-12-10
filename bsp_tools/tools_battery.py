@@ -19,25 +19,11 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QAbstractItemView, QCheckBox, QFrame, QLabel,
                              QSizePolicy)
 
-import theme
 import ui_widgets as W
 from command_runner import CommandRunner
 
 
 BATTERY_QUERY = "dumpsys battery"
-
-# 注意：这些都是「设备端」命令，不带 adb shell 前缀，
-# 由 command_runner.device_cmd() 统一补全成 adb shell "..."。
-POWER_QUERIES = [
-    ("电池统计", "dumpsys batterystats | head -80"),
-    ("功耗明细", "dumpsys batterystats --charged | head -60"),
-    ("电池信息", "dumpsys battery"),
-    ("充电器状态", "dumpsys charger"),
-    ("电源管理", "dumpsys power | head -60"),
-    ("唤醒锁", "dumpsys power | grep -i -A3 'wake lock'"),
-    ("温度分区", "cat /sys/class/thermal/thermal_zone0/temp"),
-    ("电流节点", "cat /sys/class/power_supply/battery/current_now"),
-]
 
 HEALTH_MAP = {1: "未知", 2: "良好", 3: "过热", 4: "已损坏",
               5: "过压", 6: "未指定故障", 7: "过冷"}

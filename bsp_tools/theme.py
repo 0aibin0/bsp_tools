@@ -10,7 +10,7 @@ import math
 
 from PyQt5.QtGui import (QColor, QFont, QIcon, QPainter, QPainterPath, QPen,
                          QPixmap, QPolygonF)
-from PyQt5.QtCore import Qt, QSize, QRectF, QPointF, QBuffer, QIODevice
+from PyQt5.QtCore import Qt, QRectF, QPointF
 
 # ===== 配色 =====
 BG = "#f4f6fa"           # 窗口底色
@@ -41,7 +41,6 @@ SIDEBAR_BG = "#111a2e"
 SIDEBAR_TEXT = "#9fb0cc"
 SIDEBAR_TEXT_ACTIVE = "#ffffff"
 SIDEBAR_HOVER = "#1c2942"
-SIDEBAR_SECTION = "#5c6b87"  # 侧边栏分组小标题
 
 # ===== 随主题变化的补充令牌 =====
 # 这些是 build_stylesheet 里原本写死的颜色，抽出来才能整体换深色。
@@ -167,8 +166,6 @@ APP_AUTHOR = "a1bin"
 # ===== 尺寸 =====
 RADIUS = 10
 RADIUS_SM = 8
-GAP = 10
-PAD = 14
 SIDEBAR_WIDTH = 208
 #: 紧凑模式下的侧边栏宽度（屏幕逻辑尺寸不足时由主窗口启用）
 SIDEBAR_COMPACT_WIDTH = 184
@@ -1589,7 +1586,3 @@ def icon(name, color=TEXT_MUTED, size=18, stroke=1.7):
     if draw is None:
         return QIcon()
     return _painter_icon(draw, color, size, stroke)
-
-
-def icon_size(size=18):
-    return QSize(size, size)

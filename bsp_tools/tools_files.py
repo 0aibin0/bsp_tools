@@ -7,10 +7,7 @@ import os
 import posixpath
 
 from PyQt5.QtCore import Qt, QProcess, QSize, pyqtSignal
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
-                             QListWidgetItem, QLineEdit, QComboBox, QLabel,
-                             QFileDialog, QMessageBox, QMenu, QInputDialog,
-                             QApplication, QAbstractItemView)
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QListWidget, QListWidgetItem, QLineEdit, QComboBox, QFileDialog, QMessageBox, QMenu, QApplication, QAbstractItemView
 
 import app_data
 import theme
@@ -50,11 +47,6 @@ class FileDropList(QListWidget):
             event.acceptProposedAction()
             return
         super(FileDropList, self).dropEvent(event)
-
-
-def bookmarks_path():
-    """兼容旧名字：书签现在存在本机唯一的数据文件 DisplayTools.json 里。"""
-    return app_data.data_path()
 
 
 class FileManagerSection(QWidget):

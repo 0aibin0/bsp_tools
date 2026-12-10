@@ -2,15 +2,12 @@ import os
 import glob
 import html
 import re
-import sys
 import subprocess
 
 from PyQt5.QtCore import QProcess, QUrl, QThread, pyqtSignal, Qt, QTimer
-from PyQt5.QtGui import QFont, QTextCursor, QTextCharFormat
+from PyQt5.QtGui import QTextCursor, QTextCharFormat
 from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import (QComboBox, QMessageBox, QFileDialog, QInputDialog,
-                             QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-                             QScrollArea, QFrame, QWidget, QMenu)
+from PyQt5.QtWidgets import QComboBox, QMessageBox, QFileDialog, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QFrame, QWidget, QMenu
 
 import app_config
 import theme
@@ -534,22 +531,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self._threads.append(thread)
         thread.start()
 
-    # === adb 命令 ===
-    #
-    # 下面三个方法对应的按钮（adb devices / adb root / adb reboot）已按
-    # func-list 从界面移除：设备列表与 root 在侧边栏「快捷操作」和 Ctrl+K
-    # 命令面板里都有，reboot 属于危险操作不该挨着常用按钮。方法保留是为了
-    # 想恢复时只改 UI 一处。
-
-    def adbdevices_fun(self):
-        self._exec_with_result('adb devices', "设备列表获取完成")
-
-    def adbroot_fun(self):
-        self._exec_with_result('adb root', "设备已进入 root 模式")
-
-    def adbreboot_fun(self):
-        self._exec_with_result('adb reboot', "设备重启成功")
-
     def lcmapkinstall_1(self):
         path = self.apk1_path.text().strip()
         if not path:
@@ -634,9 +615,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
 
     def _get_base_dir(self):
         return app_config.data_dir()
-
-    def _get_config_path(self):
-        return app_config.config_path()
 
     def load_config(self):
         config = app_config.config()
@@ -987,20 +965,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
             self.append_text("\n[已手动停止]\n")
             self._set_busy(False)
 
-    def on_logcat(self):
-        self._exec_with_result('adb logcat -d', "logcat 抓取完成")
-
-    def on_dmesg(self):
-        self._exec_with_result('adb shell dmesg', "dmesg 抓取完成")
-
-    def on_cmdline(self):
-        """读内核启动参数（按钮已移到侧边栏「快捷操作」，方法保留）。"""
-        self._exec_with_result('adb shell cat /proc/cmdline', "cmdline 获取完成")
-
-    def on_remount(self):
-        """重新挂载为可写（按钮已移到侧边栏「快捷操作」，方法保留）。"""
-        self._exec_with_result('adb remount', "remount 完成")
-
     def _input_with_history(self, title, label_text, history_key, placeholder='', max_items=10):
         dlg = QDialog(self)
         dlg.setWindowTitle(title)
@@ -1046,26 +1010,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
                 [combo.itemText(i) for i in range(combo.count())])})
         return text
 
-    def on_push(self):
-        """推送文件到设备（按钮已下线，方法保留）。
-
-        常用工具页的「文件管理」是超集：浏览设备目录 + 上传 + 下载 + 删除 +
-        路径书签，还带当前目录作为上传目标。新代码请走那边。
-        """
-        path, _ = QFileDialog.getOpenFileName(
-            self, "选择要推送的文件", "", "All Files (*)")
-        if not path:
-            return
-        remote = self._input_with_history(
-            "推送目标", "输入设备上的目标路径:", "device_path_history",
-            "/data/local/tmp/")
-        if not remote:
-            return
-        self._exec_with_result(f'adb push "{path}" "{remote}"', "push 完成")
-
-    def on_wm_size(self):
-        self._exec_with_result('adb shell wm size', "屏幕分辨率获取完成")
-
     def on_density_get(self):
         self._exec_with_result('adb shell wm density', "屏幕密度获取完成")
 
@@ -1077,43 +1021,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self.save_config()
         self._exec_with_result(f'adb shell wm density {val}', f"屏幕密度已设置为 {val}")
 
-    def on_dumpsys(self):
-        self._exec_with_result('adb shell dumpsys display', "显示信息获取完成")
-
-    def on_dumpsys_input(self):
-        self._exec_with_result('adb shell dumpsys input', "触摸/输入信息获取完成")
-
-    def on_i2c_check(self):
-        """检测 I2C / SPI 设备（按钮已下线，方法保留）。
-
-        这是板级一次性确认，需要时用 Debug 卡的「自定义命令」跑同一条命令。
-        """
-        i2c_cmd = (
-            '"echo ===== I2C Devices =====; '
-            'cat /sys/bus/i2c/devices/*/name 2>/dev/null || echo no i2c; '
-            'echo ===== I2C Addresses =====; '
-            'ls /sys/bus/i2c/devices/ 2>/dev/null; '
-            'echo ===== SPI Devices =====; '
-            'ls /sys/bus/spi/devices/ 2>/dev/null || echo no spi"'
-        )
-        self._exec_with_result(f'adb shell {i2c_cmd}', "I2C/SPI 设备检测完成")
-
-    def on_deviceinfo(self):
-        info_cmd = (
-            '"echo ===== Fingerprint =====; getprop ro.build.fingerprint; '
-            'echo ===== Android =====; getprop ro.build.version.release; '
-            'echo ===== Kernel =====; uname -r; '
-            'echo ===== Product =====; getprop ro.product.name; '
-            'echo ===== Panel =====; getprop ro.product.display; '
-            'echo ===== Resolution =====; wm size; '
-            'echo ===== Density =====; wm density"'
-        )
-        self._exec_with_result(f'adb shell {info_cmd}', "设备信息获取完成")
-
-    def on_mount_debugfs(self):
-        """挂载 debugfs（按钮已下线，方法保留；侧边栏快捷操作走的是 run_command）。"""
-        self._exec_with_result('adb shell mount -t debugfs none /d', "debugfs 挂载完成")
-
     def on_printk_get(self):
         self._exec_with_result('adb shell cat /proc/sys/kernel/printk', "printk 等级获取完成")
 
@@ -1123,18 +1030,6 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         self._exec_with_result(
             f'adb shell "echo {level} > /proc/sys/kernel/printk"',
             f"printk 等级已设置为 {level}")
-
-    def on_pull(self):
-        """从设备拉取文件（按钮已下线，方法保留，理由同 on_push）。"""
-        remote = self._input_with_history(
-            "拉取文件", "输入设备上的文件路径:", "device_path_history",
-            "/data/local/tmp/")
-        if not remote:
-            return
-        local = QFileDialog.getExistingDirectory(self, "选择保存目录")
-        if not local:
-            return
-        self._exec_with_result(f'adb pull "{remote}" "{local}"', "pull 完成")
 
     def on_page_shown(self):
         """页面被主窗口切换到时刷新设备状态。

@@ -63,3 +63,12 @@ jobs:
           files: bsp_tools/dist/DisplayTools.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 只保留最近 3 个 Release（更早的连附件一起删；tag 保留）。
+      # 用户 2026-12-10 定的口径：Release 列表固定 3 个，省得越堆越多。
+      - name: 只保留最近 3 个 Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API: ${{ github.api_url }}/repos/${{ github.repository }}
+          KEEP_RELEASES: '3'
+        run: python3 devtools/prune_releases.py

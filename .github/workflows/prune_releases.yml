@@ -1,0 +1,26 @@
+name: prune releases
+
+# 把 GitHub Release 收敛到最近 3 个（更早的连 exe 附件一起删）。
+# 两种触发方式：
+#   1. release.yml 发版成功后自动调用（同一套 devtools/prune_releases.py）；
+#   2. 在 Actions 页面手动 Run workflow —— 第一次清理历史存量用这个。
+# tag 不删：tag 只是历史指针，不占空间；重新推 tag 才会再建 Release。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 只保留最近 3 个 Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API: ${{ github.api_url }}/repos/${{ github.repository }}
+          KEEP_RELEASES: '3'
+        run: python3 devtools/prune_releases.py

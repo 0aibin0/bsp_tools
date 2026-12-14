@@ -1641,6 +1641,29 @@ def main():
     check("命令框回车就是执行（placeholder 不是空话）",
           "回车" in cmd.lineEdit().placeholderText(),
           cmd.lineEdit().placeholderText())
+
+    # 用户口径（2026-12-14）：完成/失败只在右侧 Log 框里留一行，不弹浮层。
+    toasts = []
+    original_toast = window.toast
+    window.toast = lambda *args, **kwargs: toasts.append(args[:1])
+    try:
+        shell._pending_notify = ("电源键按下", "电源键按下 失败")
+        shell.textBrowser.clear()
+        shell._on_command_done(0, "")
+    finally:
+        window.toast = original_toast
+    check("快捷操作完成只写 Log 框",
+          "[完成] 电源键按下" in shell.textBrowser.toPlainText(),
+          shell.textBrowser.toPlainText()[-80:])
+    check("快捷操作完成不再弹浮层", not toasts, str(toasts))
+
+    window.toast("这是一条很长的提示，" * 30, "info", 600)
+    check("浮层按内容收窄、最宽 420px",
+          window._toast.width() <= 424, "宽 %d" % window._toast.width())
+    check("浮层不按窗口宽度铺满",
+          window._toast.width() < window.width() - 600,
+          "浮层 %d / 窗口 %d" % (window._toast.width(), window.width()))
+    window._toast.hide()
     check("func 卡只剩自定义命令，没有截图/录屏按钮",
           not hasattr(shell, "func_screencap")
           and not hasattr(shell, "func_rec_start")

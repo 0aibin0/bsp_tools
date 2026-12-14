@@ -183,8 +183,14 @@ class Toast(QLabel):
             f" padding: 10px 16px; font-size: 13px; }}")
         self.setText(text)
         self.adjustSize()
-        width = min(max(self.width() + 8, 200), max(self.parent().width() - 40, 200))
-        height = self.height()
+        # 用户口径（2026-12-14）：提示按内容收窄，最宽 420px，长文本换行，
+        # 不再按窗口宽度铺满。
+        limit = min(420, max(self.parent().width() - 40, 200))
+        width = min(max(self.width() + 8, 200), limit)
+        self.setFixedWidth(width)
+        height = self.heightForWidth(width)
+        if height <= 0:
+            height = self.sizeHint().height()
         self.setFixedSize(width, height)
         self._reposition()
         self.show()
@@ -955,8 +961,8 @@ class MainWindow(QMainWindow):
             return
         command_store.store().record_recent(command)
         self.nav.select("shell")
+        # 执行结果、完成/失败都只在 Shell Tools 右侧的 Log 框里显示，不弹浮层
         page.run_command(command, label)
-        self.toast(f"已在 Shell Tools 执行：{label}", "info")
 
     # ================= 对话框 =================
 

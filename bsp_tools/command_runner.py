@@ -332,6 +332,10 @@ class CommandRunner(QWidget):
 
     def _notify(self, exit_code, output, label):
         window = self.window()
+        # 有结果面板时，完成/失败已经写在右侧结果框里（status_label + 正文），
+        # 不再额外弹浮层——用户 2026-12-14 定的口径：结果只在右边的框里显示。
+        if self.panel is not None:
+            return
         if hasattr(window, 'toast'):
             if exit_code == 0:
                 window.toast(f"{label} 完成", "success")

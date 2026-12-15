@@ -336,12 +336,12 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
             self._pending_callback = None
         if label_notify:
             label, fail_text = label_notify
-            # 用户口径（2026-12-14）：完成/失败只在右侧 Log 框里留一行，
-            # 不再弹浮层、也不铺满宽度。
+            # 结果正文（含「xxx 完成」）已经由 _exec_with_result 写进右侧 Log 框，
+            # 这里只负责浮层提示（用户 2026-12-15：浮层宽度跟 Log 框一致即可）。
             if exit_code == 0:
-                self.append_text(f"[完成] {label}（退出码 0）\n")
+                self.notify(f"{label} 完成", "success")
             else:
-                self.append_text(f"[失败] {fail_text}（退出码 {exit_code}）\n")
+                self.notify(f"{fail_text}（退出码 {exit_code}）", "error")
 
     def _run_async(self, command, on_finish):
         self._pending_callback = on_finish
@@ -360,7 +360,7 @@ class ShellToolsPage(BaseToolPage, Ui_ShellTools):
         pending = getattr(self, '_pending_notify', None)
         self._pending_notify = None
         if pending:
-            self.append_text(f"[失败] {pending[0]}：{msg}\n")
+            self.notify(f"{pending[0]} 失败：{msg}", "error")
 
     def _cleanup_thread(self, thread):
         if thread in self._threads:

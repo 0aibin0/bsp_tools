@@ -1642,27 +1642,28 @@ def main():
           "回车" in cmd.lineEdit().placeholderText(),
           cmd.lineEdit().placeholderText())
 
-    # 用户口径（2026-12-14）：完成/失败只在右侧 Log 框里留一行，不弹浮层。
+    # 用户口径（2026-12-15）：完成提示仍然弹浮层，浮层宽度跟右侧 Log 框一致。
     toasts = []
     original_toast = window.toast
     window.toast = lambda *args, **kwargs: toasts.append(args[:1])
     try:
         shell._pending_notify = ("电源键按下", "电源键按下 失败")
-        shell.textBrowser.clear()
         shell._on_command_done(0, "")
     finally:
         window.toast = original_toast
-    check("快捷操作完成只写 Log 框",
-          "[完成] 电源键按下" in shell.textBrowser.toPlainText(),
-          shell.textBrowser.toPlainText()[-80:])
-    check("快捷操作完成不再弹浮层", not toasts, str(toasts))
+    check("快捷操作完成仍然弹浮层", len(toasts) == 1, str(toasts))
 
-    window.toast("这是一条很长的提示，" * 30, "info", 600)
-    check("浮层按内容收窄、最宽 420px",
-          window._toast.width() <= 424, "宽 %d" % window._toast.width())
-    check("浮层不按窗口宽度铺满",
-          window._toast.width() < window.width() - 600,
+    window.toast("完成：这是一条用来量宽度的提示文字", "success", 600)
+    log_width = shell.textBrowser.width()
+    check("浮层宽度 = 右侧 Log 框宽度",
+          abs(window._toast.width() - log_width) <= 2,
+          "浮层 %d / Log %d" % (window._toast.width(), log_width))
+    check("浮层明显窄于窗口（不铺满）",
+          window._toast.width() < window.width() - 400,
           "浮层 %d / 窗口 %d" % (window._toast.width(), window.width()))
+    window._toast.show_message("没有日志框时的兜底宽度", "info", 600)
+    check("没有日志框时兜底不超过 420px",
+          window._toast.width() <= 424, "宽 %d" % window._toast.width())
     window._toast.hide()
     check("func 卡只剩自定义命令，没有截图/录屏按钮",
           not hasattr(shell, "func_screencap")

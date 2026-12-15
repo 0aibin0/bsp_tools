@@ -169,7 +169,7 @@ class Toast(QLabel):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
 
-    def show_message(self, text, kind="info", duration=2200):
+    def show_message(self, text, kind="info", duration=2200, width_hint=None):
         palette = {
             "info": (theme.SURFACE, theme.TEXT, theme.BORDER_STRONG),
             "success": (theme.SUCCESS_SOFT, "#0b7a3d", "#bfe6cd"),
@@ -183,10 +183,14 @@ class Toast(QLabel):
             f" padding: 10px 16px; font-size: 13px; }}")
         self.setText(text)
         self.adjustSize()
-        # 用户口径（2026-12-14）：提示按内容收窄，最宽 420px，长文本换行，
-        # 不再按窗口宽度铺满。
+        # 用户口径（2026-12-15）：浮层宽度跟当前页右侧的日志/结果框一致；
+        # 没有日志框的页面退回到「按内容收窄、最宽 420px」。
         limit = min(420, max(self.parent().width() - 40, 200))
-        width = min(max(self.width() + 8, 200), limit)
+        if width_hint:
+            limit = max(min(width_hint, self.parent().width() - 40), 200)
+            width = limit
+        else:
+            width = min(max(self.width() + 8, 200), limit)
         self.setFixedWidth(width)
         height = self.heightForWidth(width)
         if height <= 0:
@@ -868,7 +872,25 @@ class MainWindow(QMainWindow):
 
     def toast(self, message, kind="info", duration=2200):
         if self._toast is not None:
-            self._toast.show_message(message, kind, duration)
+            self._toast.show_message(message, kind, duration,
+                                     self._toast_width_hint())
+
+    def _toast_width_hint(self):
+        """浮层宽度对齐当前页右侧的日志/结果框（用户 2026-12-15 口径）。
+
+        Shell Tools 的 Log 框、常用工具各段的日志框都算；找不到就返回 None，
+        让浮层退回「按内容收窄、最宽 420px」。
+        """
+        page = self.stack.currentWidget()
+        if page is None:
+            return None
+        for name in ("textBrowser", "logView", "detail", "console", "preview"):
+            widget = getattr(page, name, None)
+            if isinstance(widget, QWidget) and widget.isVisible():
+                width = widget.width()
+                if width >= 160:
+                    return width
+        return None
 
     def set_device_status(self, text, ok=True):
         # 序列号很长（如 99022393342169），状态栏在 1400px 窗口下会被挤，

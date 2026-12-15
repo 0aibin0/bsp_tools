@@ -1658,6 +1658,13 @@ def main():
     check("浮层宽度 = 右侧 Log 框宽度",
           abs(window._toast.width() - log_width) <= 2,
           "浮层 %d / Log %d" % (window._toast.width(), log_width))
+    host = window._toast.parent()
+    log_center = shell.textBrowser.mapTo(
+        host, shell.textBrowser.rect().center()).x()
+    toast_center = window._toast.x() + window._toast.width() // 2
+    check("浮层中心 = Log 框中心（居中对齐）",
+          abs(toast_center - log_center) <= 2,
+          "浮层中心 %d / Log 中心 %d" % (toast_center, log_center))
     check("浮层明显窄于窗口（不铺满）",
           window._toast.width() < window.width() - 400,
           "浮层 %d / 窗口 %d" % (window._toast.width(), window.width()))

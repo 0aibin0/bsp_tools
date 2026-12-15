@@ -11,7 +11,8 @@ import json
 import os
 import sys
 
-from PyQt5.QtCore import Qt, QTimer, QDateTime, QPropertyAnimation, QEasingCurve, QRect, QUrl, QProcess
+from PyQt5.QtCore import (Qt, QTimer, QDateTime, QPropertyAnimation, QEasingCurve,
+                          QRect, QPoint, QUrl, QProcess)
 from PyQt5.QtGui import QIcon, QKeySequence, QDesktopServices
 from PyQt5.QtWidgets import QApplication, QMainWindow, QLabel, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QStackedWidget, QShortcut, QComboBox
 
@@ -169,7 +170,9 @@ class Toast(QLabel):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
 
-    def show_message(self, text, kind="info", duration=2200, width_hint=None):
+    def show_message(self, text, kind="info", duration=2200, width_hint=None,
+                     center_x=None):
+        self._center_x = center_x
         palette = {
             "info": (theme.SURFACE, theme.TEXT, theme.BORDER_STRONG),
             "success": (theme.SUCCESS_SOFT, "#0b7a3d", "#bfe6cd"),
@@ -209,7 +212,12 @@ class Toast(QLabel):
         parent = self.parent()
         if parent is None:
             return
-        x = parent.width() - self.width() - 22
+        # 有日志框时按它的中心对齐（左右边都跟日志框齐），否则贴右下角
+        center = getattr(self, "_center_x", None)
+        if center is not None:
+            x = center - self.width() // 2
+        else:
+            x = parent.width() - self.width() - 22
         y = parent.height() - self.height() - 60
         self.move(max(x, 10), max(y, 10))
 
@@ -872,25 +880,27 @@ class MainWindow(QMainWindow):
 
     def toast(self, message, kind="info", duration=2200):
         if self._toast is not None:
-            self._toast.show_message(message, kind, duration,
-                                     self._toast_width_hint())
+            width, center = self._toast_anchor()
+            self._toast.show_message(message, kind, duration, width, center)
 
-    def _toast_width_hint(self):
-        """浮层宽度对齐当前页右侧的日志/结果框（用户 2026-12-15 口径）。
+    def _toast_anchor(self):
+        """浮层的锚点：当前页右侧日志框的 (宽度, 中心 x)。
 
-        Shell Tools 的 Log 框、常用工具各段的日志框都算；找不到就返回 None，
-        让浮层退回「按内容收窄、最宽 420px」。
+        宽度跟日志框一致，水平位置也按日志框中心对齐（用户 2026-12-15：
+        浮层要跟 Log 框居中对齐）。找不到日志框时返回 (None, None)。
         """
         page = self.stack.currentWidget()
         if page is None:
-            return None
+            return None, None
         for name in ("textBrowser", "logView", "detail", "console", "preview"):
             widget = getattr(page, name, None)
             if isinstance(widget, QWidget) and widget.isVisible():
                 width = widget.width()
                 if width >= 160:
-                    return width
-        return None
+                    host = self._toast.parent() or self
+                    center = widget.mapTo(host, widget.rect().center()).x()
+                    return width, center
+        return None, None
 
     def set_device_status(self, text, ok=True):
         # 序列号很长（如 99022393342169），状态栏在 1400px 窗口下会被挤，

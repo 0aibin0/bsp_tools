@@ -15,18 +15,21 @@
 
 | 场景 | 行为 |
 | --- | --- |
-| 快捷操作（电源键 / reboot / root / remount…）完成 | 右侧 Log 框写结果（`电源键按下 完成`），**右下角弹浮层**，浮层宽度 = Log 框宽度 |
-| 快捷操作失败 / 命令线程报错 | Log 框写警告，浮层显示失败原因（同宽度） |
-| 有结果面板的页面（CommandRunner） | 面板写结果，同时弹浮层（同宽度） |
-| 没有日志框的页面（设置、更新检查等） | 浮层按内容收窄，最宽 420px |
+| 快捷操作（电源键 / reboot / root / remount…）完成 | 右侧 Log 框写结果（`电源键按下 完成`），**右下角弹浮层**，浮层宽度 = Log 框宽度、**水平中心也对齐 Log 框** |
+| 快捷操作失败 / 命令线程报错 | Log 框写警告，浮层显示失败原因（同宽度、同中心） |
+| 有结果面板的页面（CommandRunner） | 面板写结果，同时弹浮层（同宽度、同中心） |
+| 没有日志框的页面（设置、更新检查等） | 浮层按内容收窄，最宽 420px，贴右下角 |
 
 实现：
 
-- `MainWindow._toast_width_hint()`：取当前页的 `textBrowser` / `logView` / `detail` / `console` / `preview`
-  里第一个可见、宽度 ≥160 的控件，返回它的宽度；没有就返回 `None`。
-- `MainWindow.toast()` → `Toast.show_message(..., width_hint=...)`：
-  有 hint 时浮层宽度**就等于**那个宽度（不再按内容或窗口宽度算），高度用 `heightForWidth()` 换行计算；
-  没有 hint 时退回 `min(内容宽, 420)`。
+- `MainWindow._toast_anchor()`：取当前页的 `textBrowser` / `logView` / `detail` / `console` / `preview`
+  里第一个可见、宽度 ≥160 的控件，返回 `(宽度, 控件中心在窗口里的 x)`；没有就返回 `(None, None)`。
+- `MainWindow.toast()` → `Toast.show_message(..., width_hint, center_x)`：
+  有锚点时浮层宽度**等于**日志框宽度、`_reposition()` 用 `center_x - width // 2` 定位，
+  所以浮层的左右边和中心都跟日志框对齐；没有锚点时退回 `min(内容宽, 420)` + 贴右下角。
+- 2026-12-15 二次修正：一开始只对了宽度、仍按窗口右边距定位，视觉上偏了 14px；
+  改成按日志框中心定位后实测「Log 中心 1204 / 浮层中心 1204，差 0」。
+
 - `shell_tools._on_command_done()` / `_on_command_error()`：恢复 `notify()` 浮层；
   Log 框里不再重复追加 `[完成]` 行（`_exec_with_result` 已经写了「xxx 完成」）。
 - `command_runner._notify()`：恢复 toast（面板照旧写结果）。
